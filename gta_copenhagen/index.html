@@ -23,7 +23,7 @@ kbd{font:600 11px/1 ui-monospace,Menlo,Consolas,monospace;padding:3px 6px;border
 <style>
 .hud{position:fixed;pointer-events:none;user-select:none;-webkit-user-select:none}
 #help{top:14px;left:14px;padding:10px 12px;border-radius:10px;background:var(--hud);backdrop-filter:blur(6px);display:grid;grid-template-columns:auto auto;gap:5px 10px;align-items:center;font-size:12px;color:var(--dim)}
-#map{left:16px;bottom:16px;width:176px;height:176px;border-radius:50%;box-shadow:0 6px 22px rgba(0,0,0,.45)}
+#map{left:16px;bottom:16px;width:176px;height:176px;border-radius:50%;box-shadow:0 6px 22px rgba(0,0,0,.45);pointer-events:auto;cursor:pointer}
 #area{left:206px;bottom:22px;font-size:20px;font-weight:800;letter-spacing:.01em;text-shadow:0 2px 10px rgba(0,0,0,.75)}
 #area small{display:block;font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--accent)}
 #speed{right:20px;bottom:18px;text-align:right;font-variant-numeric:tabular-nums;text-shadow:0 2px 8px rgba(0,0,0,.6);display:none}
@@ -41,12 +41,33 @@ kbd{font:600 11px/1 ui-monospace,Menlo,Consolas,monospace;padding:3px 6px;border
   <span><kbd>Space</kbd></span><span>Jump / handbrake</span>
   <span><kbd>F</kbd></span><span>Enter / exit car</span>
   <span><kbd>Scroll</kbd></span><span>Zoom</span>
+  <span><kbd>M</kbd></span><span>Map</span>
 </div>
-<canvas id="map" class="hud" width="352" height="352"></canvas>
+<canvas id="map" class="hud" width="352" height="352" title="Open the map (M)" aria-label="Minimap; select to open the full map"></canvas>
 <div id="area" class="hud"><small>København</small><span id="areaName"></span></div>
 <div id="speed" class="hud"><b id="kmh">0</b><span>KM/H</span></div>
 <button id="act" class="hud" type="button"><kbd>F</kbd><span id="actText">Enter car</span></button>
 <div id="stick" class="hud"></div>
+
+<style>
+#big{position:fixed;inset:0;z-index:5;background:#14161b}
+#big[hidden]{display:none}
+#bigc{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#bigbar{position:absolute;right:14px;top:14px;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+#bigbar button{font:600 14px system-ui,sans-serif;color:var(--ink);min-width:40px;padding:9px 14px;border-radius:999px;border:1px solid var(--line);background:var(--hud);backdrop-filter:blur(6px);cursor:pointer}
+#bigbar button:hover{background:rgba(40,44,52,.8)}
+#bigbar button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#bigbar kbd{margin-right:6px}
+</style>
+<div id="big" hidden>
+  <canvas id="bigc" aria-label="Map of the playable area with your position"></canvas>
+  <div id="bigbar">
+    <button type="button" id="bigme">Center on me</button>
+    <button type="button" id="bigout" aria-label="Zoom out">&minus;</button>
+    <button type="button" id="bigin" aria-label="Zoom in">+</button>
+    <button type="button" id="bigx"><kbd>M</kbd>Close</button>
+  </div>
+</div>
 
 <style>
 #start{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(180deg,rgba(10,12,16,.1),rgba(10,12,16,.72));cursor:pointer;text-align:center;padding:24px}
@@ -192,6 +213,14 @@ const TEX = {
     x.fillStyle = '#fff'; x.fillRect(X + 17, Y + 9, 30, 43);
     x.fillStyle = rnd() < .07 ? '#ffe9ad' : pick(['#25303a', '#2d3944', '#1f2830']); x.fillRect(X + 20, Y + 12, 24, 37);
     x.fillStyle = '#fff'; x.fillRect(X + 31, Y + 12, 2, 37); x.fillRect(X + 20, Y + 24, 24, 2); }); }),
+  pale: texTile(x => { x.fillStyle = '#f4ecd9'; x.fillRect(0, 0, 256, 256);          // pale brick with scattered dark headers, white frames, a wide and a narrow window in turn
+    for (let y = 0; y < 256; y += 4) { x.fillStyle = 'rgba(120,100,60,.08)'; x.fillRect(0, y, 256, 1); }
+    let q = 7; const r = () => (q = (q * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 90; i++) { x.fillStyle = 'rgba(70,60,45,.35)'; x.fillRect(r() * 250 | 0, (r() * 64 | 0) * 4 + 1, 5, 3); }
+    cells4(x, (X, Y) => { const wide = (X / 64 + Y / 64) % 2 === 0, w = wide ? 40 : 26, o = wide ? 12 : 19;
+      x.fillStyle = '#ffffff'; x.fillRect(X + o, Y + 10, w, 42);
+      x.fillStyle = ['#8a9aa3', '#7c8d97', '#96a5ad'][(X / 64 + Y / 32) % 3 | 0]; x.fillRect(X + o + 3, Y + 13, w - 6, 36);
+      x.fillStyle = '#ffffff'; x.fillRect(X + o + (wide ? 25 : 12), Y + 13, 2, 36); x.fillRect(X + o + 3, Y + 38, wide ? 22 : 9, 2); }); }),
   modern: texTile(x => { x.fillStyle = '#dedede'; x.fillRect(0, 0, 256, 256); cells4(x, (X, Y) => {
     x.fillStyle = pick(['#2b3a47', '#324352', '#273541']); x.fillRect(X, Y + 16, 64, 30);
     x.fillStyle = 'rgba(255,255,255,.16)'; x.fillRect(X, Y + 16, 64, 5);
@@ -1053,8 +1082,32 @@ for (let i = 0; i < 6; i++) {
   terrace(198, z, 258, z + 10, DARKT, '#2f3033'); terrace(266, z, 316, z + 10, REDT, '#a04a34');
 }
 solid(150, 1384, 194, 1408, 10, '#6e6a66'); bld('modern', 150, 1384, 194, 1408, 0, 9.6, '#6e6a66', { roof: '#2f3033' });
-for (const [z0, z1] of [[1309, 1346], [1398, 1420], [1424, 1446]]) { const x0 = z0 < 1390 ? 326 : 322; solid(x0, z0, x0 + 16, z1, 13, '#c9b8a0'); bld('classic', x0, z0, x0 + 16, z1, 0, 12.8, '#c9b8a0', { roof: '#a04a34' }); }
-for (const z of [1354, 1370, 1386]) tree(332, z, .85);
+// Artillerivej 142–156: one long house in pale brick with white-framed windows, five floors at the school end rising to eleven by Bryggeblomsten, a doorway for each number
+{
+  const BR = '#fff3d9', DK = '#2a2d31';
+  LAYER = 2; R(340, 1309, 344.8, 1448, '#86b35a');
+  // the eight-floor part has an open archway (z 1408-1417) you can walk through to the lane behind
+  for (const [z0, z1, h, y0] of [[1309, 1356, 16, 0], [1356, 1400, 16, 0], [1400, 1408, 25.6, 0], [1408, 1417, 25.6, 3.2], [1417, 1428, 25.6, 0], [1428, 1448, 35.2, 0]]) {
+    if (y0) foot.push({ x0: 324, z0, x1: 340, z1, c: BR }); else solid(324, z0, 340, z1, h, BR);
+    bld('pale', 324, z0, 340, z1, y0, h, '#ffffff', { roof: h > 30 ? '#6d7378' : '#9a5a3c' });
+  }
+  LAYER = 2; R(316, 1408, 344.8, 1417, '#b9b4a9');
+  for (let i = 0; i < 8; i++) {
+    const z = 1318 + i * 17.4;
+    LAYER = 2; R(340, z - 1.7, 344.8, z + 1.7, WALK);
+    at(341, z, () => {
+      S.box(340.08, 1.45, z, .16, 2.9, 3.4, DK); S.box(340.2, 1.2, z - .55, .08, 2.3, 1.2, '#6f8f9c'); S.box(340.7, 3.05, z, 1.4, .12, 3.8, '#3a3d42');
+      sign(String(142 + i * 2), .9, .45, DK, '#ffffff', 340.2, 2.45, z + 1, Math.PI / 2);
+    });
+  }
+  at(332, 1438, () => {
+    S.quad([[324, 3.2, 1408], [340, 3.2, 1408], [340, 3.2, 1417], [324, 3.2, 1417]], '#e9e2d0', null, [332, 0, 1412.5]);                 // the archway's ceiling and plain side walls
+    for (const z of [1408.04, 1416.96]) S.box(332, 1.6, z, 16, 3.2, .08, '#ece4d0');
+    for (const [z0, z1, h] of [[1400, 1428, 25.6], [1428, 1448, 35.2]]) S.box(332, h + .5, (z0 + z1) / 2, 6, 1, 6, '#8d949a');
+  });
+  for (const z of [1324, 1358, 1392]) bikeRow(342.3, z, 8, false);
+  bikeRow(342.3, 1417.6, 4, false);
+}
 // Havnevigen: the beach along the north shore, white houses on the water, the shops with their parking, Bryggeblomsten at the corner of Rundholtsvej
 LAYER = 2; R(148, 1413, 308, 1430, '#e3d5a6'); R(146, 1474, 198, 1496, '#86b35a'); R(247, 1449, 266, 1480, '#4a4c50'); R(262, 1483.5, 312, 1496.5, '#4a4c50');
 for (const x of [170, 200, 230, 260, 290]) bench(x, 1410.5, 0);
@@ -1416,6 +1469,8 @@ const keys = {}; let started = false, inCar = false, lastLook = -9, time = 0, dr
 const joy = { id: null, sx: 0, sy: 0, x: 0, y: 0 }, look = { id: null, x: 0, y: 0 };
 addEventListener('keydown', e => {
   if (!started) return;
+  if (e.code === 'KeyM' && !e.repeat) { if (bv.open) closeBig(); else openBig(); return; }
+  if (bv.open) { if (e.code === 'Escape') closeBig(); return; }
   keys[e.code] = true;
   if (e.code === 'KeyF' && !e.repeat) toggleCar();
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
@@ -1528,7 +1583,7 @@ function occDist(o, d, max) {     // nearest building hit along the camera boom 
   }
   return best;
 }
-const AREAS = [['Hekla Idrætspark', 366, 1546, 446, 1752], ['Havnevigen', 145, 1410, 310, 1462], ['Bryggeblomsten, Artillerivej 160', 310, 1456, 345, 1497], ['Haveforeninger', 254, 1513, 345, 1660], ['Fisketorvet', -250, 1000, -150, 1120], ['Kaktus Towers', -337, 950, -265, 1045], ['H.C. Ørstedsværket', -414, 1380, -270, 1530], ['Enghave Brygge', -424, 1300, -75, 1640],
+const AREAS = [['Artillerivej 142–156', 322, 1307, 345, 1450], ['Hekla Idrætspark', 366, 1546, 446, 1752], ['Havnevigen', 145, 1410, 310, 1462], ['Bryggeblomsten, Artillerivej 160', 310, 1456, 345, 1497], ['Haveforeninger', 254, 1513, 345, 1660], ['Fisketorvet', -250, 1000, -150, 1120], ['Kaktus Towers', -337, 950, -265, 1045], ['H.C. Ørstedsværket', -414, 1380, -270, 1530], ['Enghave Brygge', -424, 1300, -75, 1640],
   ['Teglholmen', -424, 1670, -75, 2040], ['Sluseholmen', -424, 2070, -75, 2167], ['DR Byen', 716, 960, 1000, 1200], ['Bella Sky', 735, 2205, 830, 2300], ['Fælledby', 596, 2040, 700, 2166],
   ['Nokken', 85, 1660, 180, 1820], ['Haveforeninger', 180, 1660, 345, 1820], ['Amager Fælled', 85, 1820, 345, 2167], ['Rådhuspladsen', -940, -150, -820, -12], ['Københavns Rådhus', -817, -110, -688, -21], ['Tivoli', -866, 22, -558, 300], ['Glyptoteket', -537, 21, -439, 142], ['Politigården', -537, 158, -439, 303],
   ['Københavns Hovedbanegård', -805, 321, -635, 410], ['Nationalmuseet', -481, -262, -388, -126], ['Christiansborg Ridebane', -556, -402, -424, -296], ['Christiansborg', -556, -553, -424, -402],
@@ -1598,16 +1653,19 @@ function update(dt) {
 
 /* ================= minimap ================= */
 const MINI = 2;      // minimap pixels per meter; each tile's map image is made when first needed and dropped when far away
+function mapOver(m, hit) {
+  for (const d of treeDots) if (hit(d.x - d.r, d.z - d.r, d.x + d.r, d.z + d.r)) { m.fillStyle = d.c; m.beginPath(); m.arc(d.x, d.z, d.r, 0, 7); m.fill(); }
+  for (const b of bridges) if (hit(b.xa, b.zc - b.hw, b.xd, b.zc + b.hw)) { m.fillStyle = '#4a4c50'; m.fillRect(b.xa, b.zc - b.hw, b.xd - b.xa, 2 * b.hw); m.fillStyle = WALK; m.fillRect(b.xa, b.zc - b.hw, b.xd - b.xa, 3); m.fillRect(b.xa, b.zc + b.hw - 3, b.xd - b.xa, 3); }
+  if (hit(-75, -150, 75, -110)) { m.strokeStyle = '#8d949a'; m.lineWidth = 7; m.beginPath(); for (let x = -75; x <= 75; x += 5) m[x === -75 ? 'moveTo' : 'lineTo'](x, lilleZ(x)); m.stroke(); }
+  for (const f of foot) if (hit(f.x0, f.z0, f.x1, f.z1)) { m.fillStyle = f.c; m.fillRect(f.x0, f.z0, f.x1 - f.x0, f.z1 - f.z0); m.strokeStyle = 'rgba(0,0,0,.4)'; m.lineWidth = .8; m.strokeRect(f.x0, f.z0, f.x1 - f.x0, f.z1 - f.z0); }
+}
 function miniOf(t) {
   if (t.mini) return t.mini;
   const c = document.createElement('canvas'); c.width = c.height = TILE * MINI;
   const m = c.getContext('2d'), hit = (x0, z0, x1, z1) => x0 < t.x0 + TILE && x1 > t.x0 && z0 < t.z0 + TILE && z1 > t.z0;
   m.setTransform(MINI, 0, 0, MINI, -t.x0 * MINI, -t.z0 * MINI);
   for (const f of t.cmds) f(m);
-  for (const d of treeDots) if (hit(d.x - d.r, d.z - d.r, d.x + d.r, d.z + d.r)) { m.fillStyle = d.c; m.beginPath(); m.arc(d.x, d.z, d.r, 0, 7); m.fill(); }
-  for (const b of bridges) if (hit(b.xa, b.zc - b.hw, b.xd, b.zc + b.hw)) { m.fillStyle = '#4a4c50'; m.fillRect(b.xa, b.zc - b.hw, b.xd - b.xa, 2 * b.hw); m.fillStyle = WALK; m.fillRect(b.xa, b.zc - b.hw, b.xd - b.xa, 3); m.fillRect(b.xa, b.zc + b.hw - 3, b.xd - b.xa, 3); }
-  if (hit(-75, -150, 75, -110)) { m.strokeStyle = '#8d949a'; m.lineWidth = 7; m.beginPath(); for (let x = -75; x <= 75; x += 5) m[x === -75 ? 'moveTo' : 'lineTo'](x, lilleZ(x)); m.stroke(); }
-  for (const f of foot) if (hit(f.x0, f.z0, f.x1, f.z1)) { m.fillStyle = f.c; m.fillRect(f.x0, f.z0, f.x1 - f.x0, f.z1 - f.z0); m.strokeStyle = 'rgba(0,0,0,.4)'; m.lineWidth = .8; m.strokeRect(f.x0, f.z0, f.x1 - f.x0, f.z1 - f.z0); }
+  mapOver(m, hit);
   return t.mini = c;
 }
 const mm = $('map'), m2 = mm.getContext('2d'), NORTH = [-0.656, -0.755];
@@ -1632,6 +1690,102 @@ function drawMap() {
   m2.fillStyle = '#ffb84a'; m2.font = '800 17px system-ui,sans-serif'; m2.textAlign = 'center'; m2.textBaseline = 'middle'; m2.fillText('N', nx, ny + 1);
 }
 
+/* ================= full map: M or a tap on the minimap. North is up; drag to pan, scroll, pinch or the buttons to zoom; the game pauses while it is open ================= */
+const big = $('big'), bigc = $('bigc'), b2 = bigc.getContext('2d'), TH = Math.atan2(-NORTH[0], -NORTH[1]), TC = Math.cos(TH), TS = Math.sin(TH), WS = .6;
+const bv = { x: 0, z: 0, k: .3, open: false, dirty: false, pts: new Map(), pinch: 0, locked: false };
+const PLACES = [['Rådhuspladsen', -880, -80], ['Tivoli', -712, 160], ['Christiansborg', -490, -478], ['Langebro', 0, 0], ['Knippelsbro', -50, -692], ['Christianshavn', 400, -720], ['Islands Brygge', 240, 300],
+  ['Amager Fælled', 530, 1300], ['Havnevigen', 228, 1437], ['Teglholmen', -250, 1855], ['Sjællandsbroen', 0, 2180], ['Fisketorvet', -200, 1060], ['Hovedbanegården', -720, 365], ['DR Byen', 780, 1080], ['Bryggebroen', 0, 1080],
+  ['Københavns Rådhus', -752, -65, 1], ['Glyptoteket', -488, 82, 1], ['Børsen', -227, -665, 1], ['Den Sorte Diamant', -102, -301, 1], ['BLOX', -124, -65, 1], ['Havneparken', 100, 318, 1], ['Skolen på Islands Brygge', 531, 652, 1],
+  ['Ballonparken', 432, 766, 1], ['Skolen, udskolingen', 300, 1085, 1], ['Artillerigården', 304, 970, 1], ['Hekla Idrætspark', 406, 1650, 1], ['Nokken', 132, 1740, 1], ['Bryggeblomsten', 327, 1476, 1], ['Enghave Brygge', -250, 1470, 1],
+  ['Sluseholmen', -250, 2118, 1], ['Bella Sky', 782, 2252, 1], ['Fælledby', 648, 2103, 1], ['Vor Frelsers Kirke', 460, -842, 1], ['Statens Serum Institut', 531, 248, 1], ['Kaktus Towers', -301, 998, 1], ['H.C. Ørstedsværket', -342, 1455, 1], ['Nationalmuseet', -434, -194, 1]];
+let world = null;
+function worldMap() {      // the whole grid painted once at low resolution
+  if (world) return world;
+  const c = document.createElement('canvas'); c.width = Math.round((GX1 - GX0) * WS); c.height = Math.round((GZ1 - GZ0) * WS);
+  const m = c.getContext('2d'); m.setTransform(WS, 0, 0, WS, -GX0 * WS, -GZ0 * WS);
+  m.fillStyle = '#8f8b82'; m.fillRect(GX0, GZ0, GX1 - GX0, GZ1 - GZ0);
+  for (const q of cmds) q.f(m);
+  mapOver(m, () => true);
+  return world = c;
+}
+function bigFit() { const w = bigc.clientWidth || innerWidth, h = bigc.clientHeight || innerHeight, W = BX1 - BX0, H = BZ1 - BZ0; return Math.min(w / (W * TC + H * TS), h / (W * TS + H * TC)) * .94; }
+function bigClamp() { bv.k = clamp(bv.k, bigFit() * .7, 3); bv.x = clamp(bv.x, GX0, GX1); bv.z = clamp(bv.z, GZ0, GZ1); bv.dirty = true; }
+function bigZoom(f, sx, sy) {      // zoom while the point under (sx, sy) stays put
+  const w = bigc.clientWidth, h = bigc.clientHeight, dx = (sx === undefined ? w / 2 : sx) - w / 2, dy = (sy === undefined ? h / 2 : sy) - h / 2, k0 = bv.k;
+  bv.k = clamp(bv.k * f, bigFit() * .7, 3); const q = 1 / k0 - 1 / bv.k;
+  bv.x += (dx * TC + dy * TS) * q; bv.z += (-dx * TS + dy * TC) * q; bigClamp();
+}
+function openBig() {
+  if (!started || bv.open) return;
+  bv.open = true; big.hidden = false; for (const k in keys) keys[k] = false;
+  bv.locked = document.pointerLockElement === canvas; if (bv.locked && document.exitPointerLock) document.exitPointerLock();
+  bv.x = (BX0 + BX1) / 2; bv.z = (BZ0 + BZ1) / 2; bv.k = bigFit(); bv.dirty = true;
+}
+function closeBig() {
+  if (!bv.open) return;
+  bv.open = false; big.hidden = true; bv.pts.clear(); last = performance.now(); canvas.focus(); if (bv.locked) lock();
+}
+function drawBig() {
+  bv.dirty = false;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2), w = bigc.clientWidth || innerWidth, h = bigc.clientHeight || innerHeight, f = inCar ? car : P;
+  if (bigc.width !== Math.round(w * dpr) || bigc.height !== Math.round(h * dpr)) { bigc.width = Math.round(w * dpr); bigc.height = Math.round(h * dpr); }
+  const scr = (x, z) => [w / 2 + bv.k * ((x - bv.x) * TC - (z - bv.z) * TS), h / 2 + bv.k * ((x - bv.x) * TS + (z - bv.z) * TC)];
+  b2.setTransform(dpr, 0, 0, dpr, 0, 0); b2.fillStyle = '#14161b'; b2.fillRect(0, 0, w, h);
+  b2.save(); b2.translate(w / 2, h / 2); b2.scale(bv.k, bv.k); b2.rotate(TH); b2.translate(-bv.x, -bv.z);
+  b2.drawImage(worldMap(), GX0, GZ0, GX1 - GX0, GZ1 - GZ0);
+  if (bv.k > 1.4) {      // zoomed in: the sharper per-tile images, a couple of new ones per frame
+    const mg = TILE * bv.k * .75; let budget = 2;
+    for (const t of tiles) {
+      const [sx, sy] = scr(t.x0 + TILE / 2, t.z0 + TILE / 2); if (sx < -mg || sx > w + mg || sy < -mg || sy > h + mg) continue;
+      if (!t.mini) { if (!budget) { bv.dirty = true; continue; } budget--; }
+      b2.drawImage(miniOf(t), t.x0 - .2, t.z0 - .2, TILE + .4, TILE + .4);
+    }
+  }
+  b2.strokeStyle = 'rgba(255,255,255,.45)'; b2.lineWidth = 2 / bv.k; b2.setLineDash([8 / bv.k, 6 / bv.k]); b2.strokeRect(BX0, BZ0, BX1 - BX0, BZ1 - BZ0); b2.setLineDash([]);
+  b2.restore();
+  const [px, py] = scr(f.x, f.z), used = [[px - 20, py - 20, px + 20, py + 20]];
+  b2.textAlign = 'center'; b2.textBaseline = 'middle'; b2.lineJoin = 'round';
+  if (!inCar) {
+    const [cx, cy] = scr(car.x, car.z); used.push([cx - 12, cy - 12, cx + 12, cy + 12]);
+    b2.fillStyle = '#ff5a4d'; b2.strokeStyle = '#fff'; b2.lineWidth = 2.5; b2.beginPath(); b2.arc(cx, cy, 6.5, 0, 7); b2.fill(); b2.stroke();
+  }
+  for (const [name, x, z, rank] of PLACES) {
+    if (rank && bv.k < .45) continue;
+    const [sx, sy] = scr(x, z); if (sx < -90 || sx > w + 90 || sy < -20 || sy > h + 20) continue;
+    b2.font = (rank ? '600 12px' : '700 14px') + ' system-ui,sans-serif';
+    const tw = b2.measureText(name).width / 2 + 5, bx = [sx - tw, sy - 10, sx + tw, sy + 10];
+    if (used.some(u => bx[0] < u[2] && bx[2] > u[0] && bx[1] < u[3] && bx[3] > u[1])) continue;
+    used.push(bx); b2.lineWidth = 3.5; b2.strokeStyle = 'rgba(14,16,20,.85)'; b2.strokeText(name, sx, sy); b2.fillStyle = rank ? '#e9e5d8' : '#ffffff'; b2.fillText(name, sx, sy);
+  }
+  b2.fillStyle = 'rgba(255,184,74,.22)'; b2.strokeStyle = '#ffb84a'; b2.lineWidth = 2.5; b2.beginPath(); b2.arc(px, py, 18, 0, 7); b2.fill(); b2.stroke();      // you: an arrow in a ring, pointing the way you face
+  b2.save(); b2.translate(px, py); b2.rotate(TH + Math.PI - (inCar ? car.h : P.face));
+  b2.beginPath(); b2.moveTo(0, -12); b2.lineTo(8, 9); b2.lineTo(0, 4); b2.lineTo(-8, 9); b2.closePath();
+  b2.fillStyle = '#fff'; b2.strokeStyle = '#15171b'; b2.lineWidth = 2.5; b2.stroke(); b2.fill(); b2.restore();
+  b2.fillStyle = 'rgba(14,16,20,.82)'; b2.beginPath(); b2.arc(36, 40, 22, 0, 7); b2.fill();      // north, caption, scale
+  b2.fillStyle = '#ffb84a'; b2.beginPath(); b2.moveTo(36, 22); b2.lineTo(42, 34); b2.lineTo(30, 34); b2.closePath(); b2.fill(); b2.font = '800 15px system-ui,sans-serif'; b2.fillText('N', 36, 46);
+  b2.textAlign = 'left'; b2.lineWidth = 4; b2.strokeStyle = 'rgba(14,16,20,.85)';
+  b2.font = '800 18px system-ui,sans-serif'; const nm = areaName(f.x, f.z, f.lvl); b2.strokeText(nm, 70, 33); b2.fillStyle = '#fff'; b2.fillText(nm, 70, 33);
+  b2.font = '600 12px system-ui,sans-serif'; const tip = 'You are here · drag to pan, scroll or pinch to zoom'; b2.strokeText(tip, 70, 53); b2.fillStyle = '#c9c4b6'; b2.fillText(tip, 70, 53);
+  let len = 50; for (const v of [100, 200, 500, 1000, 2000]) if (v * bv.k <= 170) len = v;
+  const y = h - 26, lw = len * bv.k; b2.fillStyle = 'rgba(14,16,20,.82)'; b2.fillRect(16, y - 20, lw + 16, 34);
+  b2.strokeStyle = '#fff'; b2.lineWidth = 2; b2.beginPath(); b2.moveTo(24, y - 2); b2.lineTo(24, y + 6); b2.lineTo(24 + lw, y + 6); b2.lineTo(24 + lw, y - 2); b2.stroke();
+  b2.fillStyle = '#fff'; b2.font = '600 12px system-ui,sans-serif'; b2.textAlign = 'center'; b2.fillText(len < 1000 ? len + ' m' : len / 1000 + ' km', 24 + lw / 2, y - 8);
+}
+bigc.addEventListener('pointerdown', e => { try { bigc.setPointerCapture(e.pointerId); } catch (err) {} bv.pts.set(e.pointerId, [e.clientX, e.clientY]); bv.pinch = 0; });
+bigc.addEventListener('pointermove', e => {
+  const p = bv.pts.get(e.pointerId); if (!p) return;
+  if (bv.pts.size === 1) { const dx = e.clientX - p[0], dy = e.clientY - p[1]; bv.x -= (dx * TC + dy * TS) / bv.k; bv.z -= (-dx * TS + dy * TC) / bv.k; bigClamp(); }
+  p[0] = e.clientX; p[1] = e.clientY;
+  if (bv.pts.size === 2) { const [a, b] = [...bv.pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (bv.pinch) bigZoom(d / bv.pinch, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); bv.pinch = d; }
+});
+const bigUp = e => { bv.pts.delete(e.pointerId); bv.pinch = 0; };
+bigc.addEventListener('pointerup', bigUp); bigc.addEventListener('pointercancel', bigUp);
+bigc.addEventListener('wheel', e => { bigZoom(Math.exp(-e.deltaY * .0015), e.clientX, e.clientY); e.preventDefault(); }, { passive: false });
+$('bigin').addEventListener('click', () => bigZoom(1.6)); $('bigout').addEventListener('click', () => bigZoom(1 / 1.6));
+$('bigme').addEventListener('click', () => { const f = inCar ? car : P; bv.x = f.x; bv.z = f.z; bv.k = Math.max(bv.k, 1.2); bigClamp(); });
+$('bigx').addEventListener('click', closeBig); mm.addEventListener('click', openBig);
+addEventListener('resize', () => { bv.dirty = true; });
+
 /* ================= boot ================= */
 let vw = 0, vh = 0;
 function fit() {
@@ -1642,6 +1796,7 @@ function fit() {
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(.05, Math.max(0, (now - last) / 1000)); last = now;
+  if (bv.open) { if (bv.dirty) drawBig(); requestAnimationFrame(frame); return; }
   fit(); update(dt); SKY.position.set(camera.position.x, 0, camera.position.z); renderer.render(scene, camera); requestAnimationFrame(frame);
 }
 function start(d) {
