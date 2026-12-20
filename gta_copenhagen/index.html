@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Langebro — third-person 3D prototype</title>
-<meta name="claude:search" content="A third-person 3D open-world prototype of central Copenhagen around the harbor: walk, run, jump and drive a car from Rådhuspladsen and Tivoli along H.C. Andersens Boulevard, over Langebro to Islands Brygge, up the channel past Slotsholmen and Christiansborg to Knippelsbro and Christianshavn, and south along Artillerivej past Skolen på Islands Brygge, Ballonparken, Hekla, the Havnevigen lagoon and Amager Fælled to Vejlands Allé, with Teglholmen and Sluseholmen across Sjællandsbroen. The low-poly map is streamed in 250 meter tiles and has a rotating minimap. Built with Three.js in the style of open-world driving games.">
+<meta name="claude:search" content="A third-person 3D open-world prototype of central Copenhagen around the harbor: walk, run, jump and drive a car from Rådhuspladsen and Tivoli along H.C. Andersens Boulevard, over Langebro to Islands Brygge, up the channel past Slotsholmen and Christiansborg to Knippelsbro and Christianshavn, and south along Artillerivej past Skolen på Islands Brygge, Ballonparken, Hekla, the Havnevigen lagoon and Amager Fælled to Vejlands Allé, with Teglholmen and Sluseholmen across Sjællandsbroen. Trains run in a railway cutting from the Central Station under Tietgens Bro and Dybbølsbro, past IKEA, Kaktus Towers and Kødbyen. The low-poly map is streamed in 250 meter tiles and has a rotating minimap and a full map. Built with Three.js in the style of open-world driving games.">
 <style>
 :root{--hud:rgba(14,16,20,.62);--ink:#f4f1e8;--dim:#c9c4b6;--accent:#ffb84a;--line:rgba(255,255,255,.16)}
 html,body{margin:0;height:100%;overflow:hidden;background:#1a1d24;color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -261,10 +261,18 @@ const WHITE = '#e9e7df', GRANITE = '#a39d92', COPPER = '#5fa58f', COPPER_D = '#4
 
 /* ================= world rules: water, decks, bridges, colliders ================= */
 const HB = 75, WATER_Y = -1.8, BX0 = -985, BX1 = 830, BZ0 = -900, BZ1 = 2330;
+// the railway runs in a cutting 6.5 m below the streets: out of the Central Station's sheds along x, a quarter turn under Tietgens Bro, then straight south-west past Dybbølsbro
+const RAIL = { D: 6.5, cx: -560, cz: 464, x: [-527, -517, -511, -501, -492, -487, -478, -473, -464, -459], hole: [[-640, 350], [-448, 350], [-448, 2500], [-532, 2500], [-532, 438], [-640, 438]] };
+function railPt(x, s) {      // a point s meters from the station portal on the track that ends up at x: [x, z, heading]
+  const r = x - RAIL.cx, q = Math.PI * r / 2;
+  if (s < 80) return [-640 + s, RAIL.cz - r, Math.PI / 2];
+  if (s < 80 + q) { const t = (s - 80) / r; return [RAIL.cx + r * Math.sin(t), RAIL.cz - r * Math.cos(t), Math.PI / 2 - t]; }
+  return [x, RAIL.cz + s - 80 - q, 0];
+}
 const waters = [[-HB, -6000, HB, 6000],                                                       // the harbor channel
   [-350, -158, -HB, -140], [-368, -290, -350, -140], [-578, -290, -368, -272], [-578, -740, -560, -272], [-578, -740, -HB, -722],   // Frederiksholms Kanal, Slotsholmskanalen
   [165, -110, GX1, -50], [388, GZ0, 404, -110],                                              // Stadsgraven, Christianshavns Kanal
-  [-735, 170, -665, 235, 1], [470, 930, 600, 1010, 1], [505, 1010, 575, 1045, 1], [440, 950, 470, 995, 1], [520, 1700, 610, 1760, 1], [555, 1760, 600, 1792, 1], [HB, 1430, 145, 1441], [145, 1430, 306, 1447, 2], [145, 1447, 200, 1459, 2], [214, 1447, 232, 1494],
+  [-735, 170, -665, 235, 1], [470, 930, 600, 1010, 1], [505, 1010, 575, 1045, 1], [440, 950, 470, 995, 1], [520, 1700, 610, 1760, 1], [555, 1760, 600, 1792, 1], [HB, 1430, 145, 1441], [145, 1430, 306, 1447, 2], [145, 1447, 200, 1459, 2], [214, 1447, 232, 1494], [-640, 350, -532, 438, 3], [-532, 350, -448, GZ1, 3],
   [-330, 1560, -HB, 1574], [-420, 1640, -HB, 1670], [-420, 2040, -HB, 2070], [-330, 2108, -HB, 2120]];   // + Enghave Brygge canal, Frederiksholmsløbet, Teglværksløbet, Sluseholmen canal   // Tivoli lake, Grønjordssøen (a 5th value marks a natural shore)
 const spans = [[-84, -158, -76, -140], [-84, -740, -76, -722], [-330, -740, -300, -722], [-262, -740, -240, -722], [-499.2, -290, -480.8, -272], [-84, 1560, -76, 1574], [-84, 1640, -76, 1670], [-84, 2040, -76, 2070], [-84, 2108, -76, 2120], [-180, 2108, -172, 2120], [76, 1430, 84, 1441]];   // footbridges, Højbro, Holmens Bro, Marmorbroen
 const decks = [[-75, 88, -62, 168], [-62, 88, -40, 96], [-46, 88, -40, 150], [-62, 142, -40, 150],
@@ -372,7 +380,11 @@ const waterTex = texTile(x => { x.fillStyle = '#c4c4c4'; x.fillRect(0, 0, 256, 2
   for (let i = 0; i < 260; i++) { x.fillStyle = rnd() < .5 ? 'rgba(255,255,255,.10)' : 'rgba(0,0,0,.10)'; x.fillRect(rnd() * 256, rnd() * 256, 10 + rnd() * 34, 2); } });
 waterTex.repeat.set(520, 520);
 {
-  const w = new THREE.Mesh(new THREE.PlaneGeometry(9600, 9600).rotateX(-Math.PI / 2), M(0x5d93ad, { map: waterTex }));
+  const sh = new THREE.Shape([[-4800, -4800], [4800, -4800], [4800, 4800], [-4800, 4800]].map(q => new THREE.Vector2(q[0], q[1])));
+  sh.holes.push(new THREE.Path(RAIL.hole.map(q => new THREE.Vector2(q[0], -q[1]))));      // no water under the railway cutting
+  const wg = new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2), wp = wg.attributes.position;
+  for (let i = 0; i < wp.count; i++) wg.attributes.uv.setXY(i, (wp.getX(i) + 4800) / 9600, 1 - (wp.getZ(i) + 4800) / 9600);
+  const w = new THREE.Mesh(wg, M(0x5d93ad, { map: waterTex }));
   w.position.y = WATER_Y; w.receiveShadow = true; scene.add(w);
   CUR = {};   // land beyond the tile grid: plain ground and a few silhouettes along the harbor, always drawn
   const q = (x0, z0, x1, z1) => flat(S, [x0, z0, x1, z1], -.03, '#9d998f');
@@ -511,8 +523,9 @@ road(GX0, -10, -235, 10, { lanes: 6, blvd: 1 }); road(235, -10, GX1, 10, { lanes
 road(-150, GZ0, -130, 1630, { lanes: 4 });                                                         // Kalvebod Brygge / Christians Brygge / Havnegade
 road(-262, -205, -250, 2172); road(-346, -205, -150, -195);                                        // Rysensteensgade over Prinsens Bro, Tøjhusgade
 road(-820, -123, -150, -113); road(GX0, -123, -940, -113);                                        // Vester Voldgade
-road(-436, 67, -150, 77); road(-552, 145, -150, 155); road(-436, 245, -150, 255); road(GX0, 306, -150, 318); road(-552, 385, -150, 395);
-road(-350, 10, -340, 1214); road(-436, 10, -426, 1214); road(-552, 10, -540, GZ1); road(-888, 10, -872, GZ1, { lanes: 4 });   // …, Tietgensgade, Vesterbrogade
+road(-436, 67, -150, 77); road(-552, 145, -150, 155); road(-436, 245, -150, 255); road(GX0, 306, -150, 318); road(-436, 385, -150, 395);
+road(-350, 10, -340, 395); road(-350, 992, -340, 1214); road(-436, 10, -426, 395); road(-436, 395, -426, 1214, { name: 'Carsten Niebuhrs Gade' }); road(-552, 10, -540, 438, { name: 'Tietgensgade' }); road(-552, 438, -540, GZ1, { name: 'Ingerslevsgade' });
+road(-872, 978, -552, 992, { name: 'Skelbækgade' }); road(-552, 978, -150, 992, { name: 'Dybbølsbro' }); road(-716, 446, -704, GZ1, { name: 'Sønder Boulevard' }); road(-888, 10, -872, GZ1, { lanes: 4 });   // …, Tietgensgade, Vesterbrogade
 road(-385, -555, -373, -10); road(-496, -272, -484, -10);                                         // Stormgade over Stormbroen, Ny Vestergade to Marmorbroen
 road(-610, GZ0, -598, -10); road(-684, GZ0, -674, -10); road(-952, GZ0, -942, -10);
 road(-826, GZ0, -816, -150, { ped: 1 });                                                          // Strøget
@@ -550,7 +563,9 @@ for (let i = 0; i < 40; i++) disc(-850 + rnd() * 280, 35 + rnd() * 250, 1 + rnd(
 for (let x = -935; x < -822; x += 12) R(x, -150, x + 1.2, -12, '#a59f93');
 disc(-850, -40, 7.5, '#a9a397'); disc(-409, -620, 9, '#a39d91'); disc(-490, -349, 8, '#bfb292');
 R(-499.2, -290, -480.8, -272, '#d5d0c4');
-LAYER = 5; for (const w of waters) R(w[0], w[1], w[2], w[3], WATERC);
+LAYER = 5; for (const w of waters) R(w[0], w[1], w[2], w[3], w[4] === 3 ? '#7b756c' : WATERC);
+for (const x of RAIL.x) { const r = x - RAIL.cx, pts = [[-640, RAIL.cz - r], [RAIL.cx, RAIL.cz - r]]; for (let i = 1; i <= 8; i++) { const t = i * Math.PI / 16; pts.push([RAIL.cx + r * Math.sin(t), RAIL.cz - r * Math.cos(t)]); } pts.push([x, GZ1]); line(pts, 1.5, '#4a443d'); }
+R(-525, 850, -519, 1000, '#a9a59b'); R(-509, 850, -503, 1000, '#a9a59b');
 LAYER = 9; for (const s of spans) R(s[0], s[1], s[2], s[3], s[2] - s[0] < 10 ? WOOD : PLAZA); for (const d of decks) R(d[0], d[1], d[2], d[3], d[1] > 1000 ? '#8d949a' : WOOD);
 for (const r of roads) for (let i = 1; i < waters.length; i++) {      // where a street crosses a canal it becomes a bridge
   const w = waters[i], a = [Math.max(r[0] - 3.2, w[0]), Math.max(r[1] - 3.2, w[1]), Math.min(r[2] + 3.2, w[2]), Math.min(r[3] + 3.2, w[3])];
@@ -762,11 +777,11 @@ solid(-530, 165, -446, 296, 17, '#a8a69e'); bld('classic', -530, 165, -446, 296,
 addCircle(-494, -31, 1); at(-494, -31, () => { S.box(-494, .8, -31, 2.2, 1.6, 2.2, GRANITE); S.cyl(-494, 6, -31, .45, 9, GRANITE); S.ball(-494, 11.4, -31, .7, 1.1, .7, BRONZE, GEO.ico0); });                                                                                                                 // Dante column
 solid(-481, -262, -388, -130, 22, '#c9b48a'); bld('classic', -481, -262, -388, -130, 0, 15, '#c9b48a', { roof: false, fh: 3.8 }); hip(-481, -262, -388, -130, 15, 23);   // National Museum
 // Central Station and the Royal Hotel tower beyond Tivoli
-solid(-800, 326, -640, 405, 18, '#8f4f3c');
+solid(-800, 326, -640, 438, 18, '#8f4f3c');
 bld('classic', -800, 330, -640, 354, 0, 13, '#8f4f3c', { roof: false, fh: 4.4 }); hip(-800, 330, -640, 354, 13, 20, SLATE);
 at(-720, 342, () => {
   bldNow('blind', -737, 326, -703, 358, 0, 19, '#8f4f3c', { roof: false, fh: 6 }); prism(S, [-737.5, 325.5, -702.5, 358.5], 19, [-720, 328, -720, 356], 29, SLATE, 1, 1, 1); S.cone(-720, 38, 342, 1.6, 18, SLATE);
-  for (let i = 0; i < 4; i++) { const x0 = -800 + i * 40; S.box(x0 + 20, 5, 380, 39, 10, 50, '#7f4636'); S.geo(GEO.cyl, mx(x0 + 20, 10, 380, 19.5, 6.5, 50, 0, 0).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2)), SLATE); }
+  for (let i = 0; i < 3; i++) { const zc = 368.85 + i * 27.7; S.box(-720, 5, zc, 160, 10, 27.2, '#7f4636'); S.geo(GEO.cyl, mx(-720, 10, zc, 160, 6.5, 13.6, 0, 0).multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2)), SLATE); }
 });
 solid(-970, 130, -894, 215, 8, '#9aa3a0'); addOcc(-940, 135, -920, 205, 70); foot.push({ x0: -940, z0: 135, x1: -920, z1: 205, c: '#8fa39a' });
 bld('modern', -970, 130, -894, 215, 0, 8, '#9aa3a0', { roof: '#5d6064' }); bld('glass', -940, 135, -920, 205, 0, 70, '#8fa39a', { roof: '#4b5350' });
@@ -1158,11 +1173,11 @@ scatter(100, 88, 1660, 342, 2160, (x, z) => !(x > 174 && x < 346 && z > 1828 && 
 scatter(40, 88, 2196, 342, 2325);
 
 // across the water: Fisketorvet with Cykelslangen and the Kaktus Towers, H.C. Ørstedsværket, Teglholmen's school, media house and university, DR Koncerthuset, Bella Sky
-reserve(-250, 1000, -153, 1120); reserve(-337, 950, -265, 1045); reserve(-414, 1380, -270, 1530); reserve(-126.8, 1696, -85, 1794); reserve(-250, 1778, -156, 1846.8); reserve(-250, 1973.2, -85, 2032);
+reserve(-250, 1000, -153, 1120); reserve(-414, 1380, -270, 1530); reserve(-126.8, 1696, -85, 1794); reserve(-250, 1778, -156, 1846.8); reserve(-250, 1973.2, -85, 2032);
 reserve(735, 1030, 815, 1110); reserve(730, 2205, 830, 2295);
 solid(-246, 1004, -154, 1116, 22, '#c2b8a3');
 at(-200, 1060, () => { bldNow('modern', -246, 1004, -154, 1116, 0, 22, '#c2b8a3', { roof: '#6f9486', fh: 5.5 }); bldNow('glass', -154.4, 1024, -153.6, 1096, 1, 20, '#b5dbe8', { roof: false }); sign('FISKETORVET', 28, 3, '#1f3a5a', '#ffffff', -153.2, 17.5, 1060, Math.PI / 2); });
-for (const [cx, cz, h, r] of [[-300, 975, 80, 12], [-300, 1022, 60, 11]]) {
+for (const [cx, cz, h, r] of [[-316, 928, 80, 12], [-294, 957, 60, 11]]) {
   solid(cx - r, cz - r, cx + r, cz + r, h, '#e9e7e0');
   at(cx, cz, () => { S.cyl(cx, h / 2, cz, r * .78, h, '#d9d6cf'); let k = 0; for (let y = 4; y < h; y += 3.3) S.geo(GEO.box, mx(cx, y, cz, r * 2.05, .35, r * 2.05, (k++) * .52), '#f1eee6'); });
 }
@@ -1190,6 +1205,81 @@ at(780, 2252, () => {
   prism(T.diag, [787, 2258, 815, 2280], 0, [799, 2258, 827, 2280], 76, '#ffffff', 2.5, 2, 5); flat(S, [799, 2258, 827, 2280], 76, '#d9dde0');
   S.box(780, 60, 2252.5, 40, 2.6, 4, '#d9dde0', -.72);
 });
+
+
+/* ================= the railway and its neighbors: tracks in a cutting below street level, Tietgens Bro, Dybbølsbro and its station, IKEA, Kaktus Towers, the hotels, Kødbyen ================= */
+{
+  const RD = RAIL.D, BAL = '#7b756c', STEEL = '#3a3632', BED = '#5d554c', DARK = '#15171a';
+  reserve(-805, 321, -635, 442); reserve(-635, 321.2, -555.2, 350); reserve(-422.8, 398.2, -265.2, 974.8); reserve(-422.8, 995.2, -353.2, 1076); reserve(-700.8, 442, -555.2, 974.8);
+  LAYER = 2; R(-422.8, 398.2, -265.2, 974.8, PLAZA); R(-700.8, 442, -555.2, 974.8, WALK); R(-635, 321.2, -555.2, 350, PLAZA); R(-422.8, 995.2, -353.2, 1076, '#4a4c50');
+  // the floor of the cutting, in pieces that line up with the tiles
+  at(-586, 394, () => flat(S, [-640, 350, -532, 438], -RD, BAL));
+  for (let z = 350; z < GZ1;) { const z0 = z, z1 = Math.min((Math.floor(z / 125) + 1) * 125, GZ1), zm = (z0 + z1) / 2, len = z1 - z0; z = z1;
+    at(-490, zm, () => flat(S, [-532, z0, -448, z1], -RD, BAL));
+    if (z1 > RAIL.cz) { const a = Math.max(z0, RAIL.cz), m = (a + z1) / 2, l = z1 - a;      // straight track
+      for (const x of RAIL.x) at(x, m, () => { S.box(x, -RD + .04, m, 2.6, .08, l, BED); for (const o of [-.72, .72]) S.box(x + o, -RD + .16, m, .12, .16, l, STEEL); }); }
+  }
+  for (const x of RAIL.x) {      // out of the station along x, then the quarter turn
+    const r = x - RAIL.cx, zk = RAIL.cz - r, n = 12, dt = Math.PI / 2 / n;
+    at(-600, zk, () => { S.box(-600, -RD + .04, zk, 80, .08, 2.6, BED); for (const o of [-.72, .72]) S.box(-600, -RD + .16, zk + o, 80, .16, .12, STEEL); S.box(-639.8, -RD + 2.7, zk, .4, 5.4, 4.4, DARK); });
+    at(RAIL.cx + r * .7, RAIL.cz - r * .7, () => { for (let i = 0; i < n; i++) { const t = (i + .5) * dt, s = Math.sin(t), c = Math.cos(t), L = 2 * Math.sin(dt / 2) * 1.03;
+      S.box(RAIL.cx + r * s, -RD + .04, RAIL.cz - r * c, r * L, .08, 2.6, BED, -t); for (const o of [-.72, .72]) S.box(RAIL.cx + (r + o) * s, -RD + .16, RAIL.cz - (r + o) * c, (r + o) * L, .16, .12, STEEL, -t); } });
+  }
+  at(-490, GZ1 - 2, () => { for (const x of RAIL.x) S.box(x, -RD + 2.7, GZ1 - .25, 4.4, 5.4, .4, DARK); });
+  for (let z = 500; z < GZ1 - 20; z += 62.5) at(-490, z, () => { for (const x of [-531, -449]) PR.box(x, -RD + 3.15, z, .3, 6.3, .3, POLE); PR.box(-490, -RD + 6.2, z, 82.3, .25, .3, POLE); });      // catenary portals
+  // piers under the bridges
+  at(-546, 394, () => { for (const z of [372.5, 386.5, 400.5, 426]) S.box(-546, -RD / 2 - .45, z, 16, RD - .9, 1, QUAY); });
+  for (const zb of [985, 2180]) at(-490, zb, () => { for (const x of [-522, -506, -482.5, -468.5]) S.box(x, -RD / 2 - .45, zb, 1, RD - .9, zb < 1000 ? 18 : 14, QUAY); if (zb < 1000) for (const z of [975.2, 994.8]) S.box(-490, -1.5, z, 84, 1.3, .7, '#6d7378'); });
+  // Dybbølsbro Station: two island platforms for the S-trains, with stairs and lifts up to the bridge
+  for (const px of [-522, -506]) at(px, 925, () => {
+    S.box(px, -RD + .5, 925, 6, 1, 150, '#a9a59b'); for (const o of [-2.8, 2.8]) S.box(px + o, -RD + 1.01, 925, .35, .03, 150, '#e9e7df');
+    S.box(px, -RD + 4.7, 930, 5, .2, 64, '#4a4c50'); for (let z = 900; z <= 960; z += 12) S.box(px, -RD + 2.85, z, .25, 3.7, .25, POLE);
+    S.quad([[px - 1.6, .02, 974.8], [px + 1.6, .02, 974.8], [px + 1.6, -RD + 1, 963], [px - 1.6, -RD + 1, 963]], '#8d949a', null, [px, -30, 968]);
+    S.box(px, -2.2, 998.5, 2.4, 7.4, 2.4, '#9fc3d0'); S.box(px, 1.65, 998.5, 2.8, .25, 2.8, '#4a4c50');
+    sign('Dybbølsbro', 6, .9, '#1f3a5a', '#ffffff', px, -RD + 3.6, 940, Math.PI / 2); sign('Dybbølsbro', 6, .9, '#1f3a5a', '#ffffff', px - .02, -RD + 3.6, 940, -Math.PI / 2);
+  });
+
+  // between the tracks and Kalvebod Brygge, from the Central Station end: Rigsarkivet and the two SEB towers, Tivoli Hotel & Congress Center, the Cabinn hotel, IKEA, Kaktus Towers
+  solid(-418, 404, -350, 540, 20, '#b9a27a'); bld('blind', -418, 404, -350, 540, 0, 20, '#b9a27a', { roof: '#6fae4f', fh: 5 });
+  for (const z of [436, 502]) { solid(-320, z - 14, -292, z + 14, 36, '#9fb8a8'); addCircle(-306, z, 19);
+    at(-306, z, () => { S.round(-306, 18, z, 19.4, 36, '#33454a'); for (let i = 0; i < 11; i++) S.round(-306, i * 3.27 + .9, z, 20, 1.5, i % 2 ? '#9fb8a8' : '#8aa898'); S.round(-306, 36.4, z, 14, .8, '#6d7378'); }); }
+  LAYER = 2; R(-340, 458, -272, 480, '#86b35a');
+  solid(-418, 560, -345, 690, 12, '#d9dde0'); bld('modern', -418, 560, -345, 690, 0, 12, '#d9dde0', { roof: '#7fb85a' });
+  for (const z0 of [566, 648]) { solid(-332, z0, -290, z0 + 36, 42, '#f1eee6'); at(-311, z0 + 18, () => { bldNow('modern', -332, z0, -290, z0 + 36, 0, 41.6, '#f4f2ec', { roof: '#6d7378' });
+    for (const [k, c] of [[0, '#e6b23c'], [1, '#c8352b'], [2, '#2f6fa8'], [3, '#3f8f4a']]) S.box(-289.85, 8 + k * 9, z0 + 6 + k * 8, .3, 7, 3, c); }); }
+  LAYER = 2; R(-340, 604, -272, 646, '#86b35a');
+  solid(-418, 706, -345, 774, 30, '#cfd4d6'); bld('modern', -418, 706, -345, 774, 0, 28.8, '#cfd4d6');
+  solid(-332, 706, -276, 738, 51, '#e3e1da'); bld('modern', -332, 706, -276, 738, 0, 51.2, '#e3e1da'); solid(-332, 746, -276, 774, 39, '#d9dde0'); bld('modern', -332, 746, -276, 774, 0, 38.4, '#d9dde0');
+  // IKEA: one big pale box with a ribbed steel front, the entrance toward Dybbølsbro, a park and solar panels on the roof
+  solid(-420, 792, -270, 900, 22, '#eef0ee');
+  at(-345, 846, () => {
+    bldNow('blind', -420, 792, -270, 900, 0, 22, '#f6f7f4', { roof: '#7fb85a', fh: 5.5 });
+    for (let x = -417; x < -272; x += 6) { S.box(x, 11, 900.12, 1.6, 21, .25, '#dfe3e2'); S.box(x, 11, 791.88, 1.6, 21, .25, '#dfe3e2'); }
+    for (let z = 795; z < 898; z += 6) { S.box(-269.88, 11, z, .25, 21, 1.6, '#dfe3e2'); S.box(-420.12, 11, z, .25, 21, 1.6, '#dfe3e2'); }
+    bldNow('glass', -412, 900, -356, 900.5, 0, 9, '#b5dbe8', { roof: false }); S.box(-384, 9.4, 902.5, 60, .4, 5, '#4a4c50');
+    sign('IKEA', 18, 5.4, '#2a2d31', '#ffffff', -384, 16.2, 900.4, 0); sign('IKEA', 18, 5.4, '#2a2d31', '#ffffff', -269.7, 16.2, 846, Math.PI / 2); sign('IKEA', 18, 5.4, '#2a2d31', '#ffffff', -420.3, 16.2, 846, -Math.PI / 2);
+    S.box(-345, 22.1, 846, 140, .1, 6, '#c9c2b3'); for (let i = 0; i < 5; i++) S.box(-400 + i * 27, 22.5, 814, 20, .25, 12, '#1f3350');
+    for (let i = 0; i < 16; i++) { const x = -412 + rnd() * 134, z = 856 + rnd() * 38; S.cyl(x, 23.2, z, .18, 2.4, '#6b4a2f'); S.ball(x, 25.3, z, 1.9, 1.9, 1.9, pick(['#5f9a45', '#6fae4f', '#4f8a3f']), GEO.ico0); }
+  });
+  bikeRow(-410, 912, 30, true); bikeRow(-410, 916, 30, true); for (const [x, z] of [[-410, 940], [-392, 956], [-372, 940], [-356, 958]]) tree(x, z, .8);
+  solid(-340, 906, -270, 972, 5, '#b5dbe8'); bld('glass', -340, 906, -270, 972, 0, 5, '#b5dbe8', { roof: '#7fb85a' });
+  // the long-distance bus terminal beside the bridge
+  for (const z of [1012, 1034, 1056]) { for (const x of [-412, -388, -364]) addCircle(x, z, .25); at(-388, z, () => { S.box(-388, 4.6, z, 58, .3, 9, '#e9e7df'); for (const x of [-412, -388, -364]) S.box(x, 2.3, z, .3, 4.6, .3, POLE); }); }
+  for (const [x, z, c] of [[-400, 1023, '#5a9a3c'], [-374, 1023, '#e6b23c'], [-398, 1045, '#f1eee6'], [-372, 1067, '#c8352b']]) { solid(x - 6, z - 1.3, x + 6, z + 1.3, 3.2, c); at(x, z, () => { S.box(x, 1.75, z, 12, 2.9, 2.55, c); S.box(x, 2.2, z, 12.05, .9, 2.6, '#1b2530'); }); }
+  at(-388, 1000, () => sign('BUSTERMINAL', 14, 1.4, '#1f3a5a', '#ffffff', -388, 5.6, 1007.4, Math.PI));
+
+  // the Vesterbro side along Ingerslevsgade: DGI-byen, Øksnehallen and the brown meatpacking halls, the white ones, the school at the corner of Skelbækgade
+  solid(-636, 446, -562, 500, 24, '#b8bec2'); bld('modern', -636, 446, -562, 500, 0, 24, '#b8bec2');
+  solid(-614, 510, -586, 538, 12, '#cfe3ea'); addCircle(-600, 524, 19); at(-600, 524, () => { S.round(-600, 6, 524, 20, 12, '#9fc3d0'); S.round(-600, 12.3, 524, 21, .6, '#e9e7df'); });
+  solid(-696, 556, -650, 640, 12, '#e3ddd0'); bld('classic', -696, 556, -650, 640, 0, 9, '#e3ddd0', { roof: false, fh: 4.5 }); hip(-696, 556, -650, 640, 9, 15, '#8a5a3c');
+  for (const [z0, z1] of [[556, 600], [612, 650], [662, 692]]) { solid(-640, z0, -562, z1, 9, '#8f5340'); bld('classic', -640, z0, -562, z1, 0, 9, '#8f5340', { roof: '#5a5450', fh: 4.5 }); }
+  for (let j = 0; j < 5; j++) for (const [x0, x1] of [[-696, -652], [-644, -600], [-592, -562]]) {
+    const z0 = 704 + j * 44, z1 = z0 + 36; solid(x0, z0, x1, z1, 7, '#f4f2ec');
+    at((x0 + x1) / 2, (z0 + z1) / 2, () => { bldNow('blind', x0, z0, x1, z1, 0, 7, '#f6f5f0', { roof: '#d9d9d4', fh: 7 }); S.box((x0 + x1) / 2, 3.5, z0 - 1.1, x1 - x0, .2, 2.2, '#2f6fa8'); S.box((x0 + x1) / 2, 6.6, z0 - .08, x1 - x0, .5, .16, '#2f6fa8'); });
+  }
+  solid(-612, 932, -562, 972, 19, '#e3ddd0'); bld('modern', -612, 932, -562, 972, 0, 19.2, '#e3ddd0', { roof: '#7fb85a' });
+  LAYER = 2; R(-696, 928, -620, 972, '#86b35a'); for (const [x, z] of [[-680, 940], [-660, 958], [-640, 942], [-600, 548], [-668, 648], [-610, 698]]) tree(x, z, .85);
+}
 
 /* ================= generated street blocks for everything not reserved ================= */
 function cut(r, holes) {
@@ -1325,16 +1415,16 @@ function junction(cx, cz, hx, hz, arms) {   // zebra crossings and signals where
   if (arms.n) signal(cx - hx - 1.6, cz + hz + 1.6, Math.PI, 1); if (arms.s) signal(cx + hx + 1.6, cz - hz - 1.6, 0, 1);
 }
 junction(354, 490, 6, 8, { n: 1, s: 1, w: 1, e: 1 }); junction(354, 810, 6, 5, { n: 1, s: 1, w: 1 }); junction(354, 650, 6, 5, { n: 1, s: 1, w: 1 });
-junction(354, 1505, 6, 5, { n: 1, s: 1, w: 1, e: 1 }); junction(354, 1151, 6, 5, { n: 1, s: 1, w: 1 }); junction(354, 2180, 6, 8, { n: 1, w: 1, e: 1 }); junction(708, 2180, 8, 8, { n: 1, s: 1, w: 1, e: 1 }); junction(-256, 2180, 6, 8, { n: 1, w: 1, e: 1 }); junction(-434, 2180, 8, 8, { n: 1, s: 1, w: 1, e: 1 }); junction(-256, 1856, 6, 6, { n: 1, s: 1, w: 1, e: 1 }); junction(708, 490, 8, 8, { w: 1, e: 1, s: 1 }); junction(133, 490, 8, 8, { n: 1, s: 1, e: 1 });
+junction(354, 1505, 6, 5, { n: 1, s: 1, w: 1, e: 1 }); junction(-546, 985, 6, 7, { n: 1, s: 1, w: 1, e: 1 }); junction(-256, 985, 6, 7, { n: 1, s: 1, w: 1, e: 1 }); junction(354, 1151, 6, 5, { n: 1, s: 1, w: 1 }); junction(354, 2180, 6, 8, { n: 1, w: 1, e: 1 }); junction(708, 2180, 8, 8, { n: 1, s: 1, w: 1, e: 1 }); junction(-256, 2180, 6, 8, { n: 1, w: 1, e: 1 }); junction(-434, 2180, 8, 8, { n: 1, s: 1, w: 1, e: 1 }); junction(-256, 1856, 6, 6, { n: 1, s: 1, w: 1, e: 1 }); junction(708, 490, 8, 8, { w: 1, e: 1, s: 1 }); junction(133, 490, 8, 8, { n: 1, s: 1, e: 1 });
 
 /* ================= quay walls ================= */
 {
-  const X = [...new Set(waters.flatMap(w => [w[0], w[2]]).concat(Array.from({ length: NX * 2 + 1 }, (_, i) => GX0 + i * 125)))].sort((a, b) => a - b);
-  const Z = [...new Set(waters.flatMap(w => [w[1], w[3]]).concat(Array.from({ length: NZ * 2 + 1 }, (_, i) => GZ0 + i * 125)))].sort((a, b) => a - b);
+  const X = [...new Set(waters.concat(spans).flatMap(w => [w[0], w[2]]).concat(Array.from({ length: NX * 2 + 1 }, (_, i) => GX0 + i * 125)))].sort((a, b) => a - b);
+  const Z = [...new Set(waters.concat(spans).flatMap(w => [w[1], w[3]]).concat(Array.from({ length: NZ * 2 + 1 }, (_, i) => GZ0 + i * 125)))].sort((a, b) => a - b);
   const wet = (x, z) => waters.some(w => inR(w, x, z));
   const wall = (x, z, w, d) => at(x, z, () => S.box(x, -1.5, z, w, 3, d, QUAY));
   const bank = (v, c) => at(v[0][0], v[0][2], () => S.quad(v, c || '#6f7f4a', null, [v[0][0], -30, v[0][2]]));      // natural lakes get a sloping shore
-  for (const w of waters) if (w[4]) { const st = w[4] === 2 ? '#a7a398' : 0, sa = w[4] === 2 ? '#e3d5a6' : 0;
+  for (const w of waters) if (w[4] === 1 || w[4] === 2) { const st = w[4] === 2 ? '#a7a398' : 0, sa = w[4] === 2 ? '#e3d5a6' : 0;
     for (let i = 0; i < Z.length - 1; i++) { const a = Z[i], b = Z[i + 1], m = (a + b) / 2; if (a < w[1] || b > w[3]) continue;
       if (!wet(w[0] - .5, m)) bank([[w[0], 0, a], [w[0], 0, b], [w[0] + 5, -2, b], [w[0] + 5, -2, a]], st); if (!wet(w[2] + .5, m)) bank([[w[2], 0, a], [w[2], 0, b], [w[2] - 5, -2, b], [w[2] - 5, -2, a]], st); }
     for (let i = 0; i < X.length - 1; i++) { const a = X[i], b = X[i + 1], m = (a + b) / 2; if (a < w[0] || b > w[2]) continue;
@@ -1345,6 +1435,18 @@ junction(354, 1505, 6, 5, { n: 1, s: 1, w: 1, e: 1 }); junction(354, 1151, 6, 5,
       if (!wet(w[0] - .5, m)) wall(w[0] - .3, m, .6, b - a); if (!wet(w[2] + .5, m)) wall(w[2] + .3, m, .6, b - a); }
     for (let i = 0; i < X.length - 1; i++) { const a = X[i], b = X[i + 1], m = (a + b) / 2; if (a < w[0] || b > w[2]) continue;
       if (!wet(m, w[1] - .5)) wall(m, w[1] - .3, b - a, .6); if (!wet(m, w[3] + .5)) wall(m, w[3] + .3, b - a, .6); }
+  }
+  // the railway cutting: retaining walls down to the tracks, a parapet on top except where a bridge crosses, and parapets along the bridges
+  const dry = (x, z, w, d, ix, iz) => at(x, z, () => { S.box(x, -RAIL.D / 2, z, w, RAIL.D, d, '#918c82'); if (!spans.some(s => inR(s, ix, iz))) S.box(x, .55, z, w > d ? w : .25, 1.1, w > d ? .25 : d, '#6d7378'); });
+  for (const w of waters) if (w[4] === 3) {
+    for (let i = 0; i < Z.length - 1; i++) { const a = Z[i], b = Z[i + 1], m = (a + b) / 2; if (a < w[1] || b > w[3]) continue;
+      if (!wet(w[0] - .5, m)) dry(w[0] - .3, m, .6, b - a, w[0] + 1, m); if (!wet(w[2] + .5, m)) dry(w[2] + .3, m, .6, b - a, w[2] - 1, m); }
+    for (let i = 0; i < X.length - 1; i++) { const a = X[i], b = X[i + 1], m = (a + b) / 2; if (a < w[0] || b > w[2]) continue;
+      if (!wet(m, w[1] - .5)) dry(m, w[1] - .3, b - a, .6, m, w[1] + 1); if (!wet(m, w[3] + .5)) dry(m, w[3] + .3, b - a, .6, m, w[3] - 1); }
+    for (const s of spans) if (s[0] < w[2] && s[2] > w[0] && s[1] < w[3] && s[3] > w[1]) {
+      const a = [Math.max(s[0], w[0]), Math.max(s[1], w[1]), Math.min(s[2], w[2]), Math.min(s[3], w[3])], cx = (a[0] + a[2]) / 2, cz = (a[1] + a[3]) / 2;
+      at(cx, cz, () => { if (w[2] - w[0] > w[3] - w[1]) for (const x of [s[0] + .15, s[2] - .15]) S.box(x, .55, cz, .3, 1.1, a[3] - a[1], '#6d7378'); else for (const z of [s[1] + .15, s[3] - .15]) S.box(cx, .55, z, a[2] - a[0], 1.1, .3, '#6d7378'); });
+    }
   }
 }
 
@@ -1421,6 +1523,27 @@ const train = new THREE.Group(); scene.add(train);
 for (let i = -1; i <= 1; i++) {
   const c = new THREE.Mesh(new THREE.BoxGeometry(2.7, 2.9, 12.6), M(0xf1f1ec)); c.position.set(0, 1.9, i * 13); c.castShadow = true; train.add(c);
   const w = new THREE.Mesh(new THREE.BoxGeometry(2.74, .9, 12), M(0x1b2530)); w.position.set(0, 2.4, i * 13); train.add(w);
+}
+// trains in the cutting: S-trains that stop at Dybbølsbro, long-distance trains that run through
+const trains = [];
+function mkTrain(x, dir, n, v, col, stopZ, phase) {
+  const b = new Batch(false); b.geo(GEO.box, mx(0, 2.05, 0, 3.3, 3.1, 20), col); b.geo(GEO.box, mx(0, 2.55, 0, 3.36, .95, 18.6), '#1b2530'); b.geo(GEO.box, mx(0, 3.75, 0, 2.9, .3, 19.6), '#6d7378'); b.geo(GEO.box, mx(0, .45, 0, 2.6, .5, 17), '#2a2b2e');
+  const proto = b.toMesh(matSolid, true), cars = [];
+  for (let i = 0; i < n; i++) { const c = i ? new THREE.Mesh(proto.geometry, matSolid) : proto; c.castShadow = true; c.visible = false; scene.add(c); cars.push(c); }
+  const pre = 80 + Math.PI * (x - RAIL.cx) / 2, len = pre + (GZ1 - RAIL.cz) + n * 21 + 40;
+  trains.push({ x, dir, n, v, cars, len, phase, stop: stopZ ? (dir > 0 ? pre + stopZ - RAIL.cz + 30 : len - (pre + stopZ - RAIL.cz)) : 0 });
+}
+mkTrain(-517, 1, 4, 16, '#b8171f', 1000, 0); mkTrain(-511, -1, 4, 16, '#b8171f', 856, 700); mkTrain(-527, 1, 4, 15, '#b8171f', 1000, 1500);
+mkTrain(-487, 1, 5, 24, '#d9dde0', 0, 400); mkTrain(-478, -1, 5, 24, '#3b4a63', 0, 1700);
+function moveTrains() {
+  for (const t of trains) {
+    const dwell = t.stop ? 9 * t.v : 0, u = (time * t.v + t.phase) % (t.len + dwell + 260);      // progress along the run, with a stop at the platform and a pause out of sight
+    const p = !t.stop || u < t.stop ? u : u < t.stop + dwell ? t.stop : u - dwell, head = t.dir > 0 ? p - 30 : t.len - p;
+    for (let i = 0; i < t.n; i++) {
+      const q = railPt(t.x, head - t.dir * (i + .5) * 21), c = t.cars[i];
+      c.visible = q[0] > -637 && q[1] < GZ1 - 12; if (c.visible) { c.position.set(q[0], -RAIL.D + .2, q[1]); c.rotation.y = q[2]; }
+    }
+  }
 }
 const bus = new THREE.Group(); scene.add(bus);
 {
@@ -1583,10 +1706,10 @@ function occDist(o, d, max) {     // nearest building hit along the camera boom 
   }
   return best;
 }
-const AREAS = [['Artillerivej 142–156', 322, 1307, 345, 1450], ['Hekla Idrætspark', 366, 1546, 446, 1752], ['Havnevigen', 145, 1410, 310, 1462], ['Bryggeblomsten, Artillerivej 160', 310, 1456, 345, 1497], ['Haveforeninger', 254, 1513, 345, 1660], ['Fisketorvet', -250, 1000, -150, 1120], ['Kaktus Towers', -337, 950, -265, 1045], ['H.C. Ørstedsværket', -414, 1380, -270, 1530], ['Enghave Brygge', -424, 1300, -75, 1640],
+const AREAS = [['IKEA', -422, 790, -268, 904], ['Kaktus Towers', -342, 904, -268, 975], ['Tivoli Hotel & Congress Center', -422, 556, -268, 694], ['Rigsarkivet', -422, 400, -346, 544], ['SEB', -344, 400, -268, 544], ['Cabinn', -422, 702, -268, 778], ['Busterminalen', -423, 995, -353, 1076], ['DGI-byen', -642, 444, -556, 548], ['Den Brune Kødby', -700, 552, -556, 696], ['Den Hvide Kødby', -700, 698, -556, 928], ['Skolen i Kødbyen', -616, 928, -556, 975], ['Artillerivej 142–156', 322, 1307, 345, 1450], ['Hekla Idrætspark', 366, 1546, 446, 1752], ['Havnevigen', 145, 1410, 310, 1462], ['Bryggeblomsten, Artillerivej 160', 310, 1456, 345, 1497], ['Haveforeninger', 254, 1513, 345, 1660], ['Fisketorvet', -250, 1000, -150, 1120], ['H.C. Ørstedsværket', -414, 1380, -270, 1530], ['Enghave Brygge', -424, 1300, -75, 1640],
   ['Teglholmen', -424, 1670, -75, 2040], ['Sluseholmen', -424, 2070, -75, 2167], ['DR Byen', 716, 960, 1000, 1200], ['Bella Sky', 735, 2205, 830, 2300], ['Fælledby', 596, 2040, 700, 2166],
   ['Nokken', 85, 1660, 180, 1820], ['Haveforeninger', 180, 1660, 345, 1820], ['Amager Fælled', 85, 1820, 345, 2167], ['Rådhuspladsen', -940, -150, -820, -12], ['Københavns Rådhus', -817, -110, -688, -21], ['Tivoli', -866, 22, -558, 300], ['Glyptoteket', -537, 21, -439, 142], ['Politigården', -537, 158, -439, 303],
-  ['Københavns Hovedbanegård', -805, 321, -635, 410], ['Nationalmuseet', -481, -262, -388, -126], ['Christiansborg Ridebane', -556, -402, -424, -296], ['Christiansborg', -556, -553, -424, -402],
+  ['Københavns Hovedbanegård', -805, 321, -635, 442], ['Nationalmuseet', -481, -262, -388, -126], ['Christiansborg Ridebane', -556, -402, -424, -296], ['Christiansborg', -556, -553, -424, -402],
   ['Børsen', -294, -680, -160, -650], ['Christiansborg Slotsplads', -520, -682, -298, -553], ['Bibliotekshaven', -346, -332, -266, -240], ['Den Sorte Diamant', -128, -340, -76, -262],
   ['Bryghuspladsen', -128, -139, -76, -99], ['BLOX', -172, -99, -76, -30], ['Under Krystallen', -248, 78, -152, 144], ['Gammel Strand', -578, -800, -340, -742], ['Højbro Plads', -340, -832, -288, -742],
   ['Holmens Kirke', -284, -806, -224, -750], ['Christianshavns Torv', 328, -680, 370, -638], ['Vor Frelsers Kirke', 423, -876, 497, -809], ['Christianshavns Vold', 143, -123, GX1, -17], ['Havneparken', 76, 17, 124, 620],
@@ -1628,6 +1751,7 @@ function update(dt) {
   waterTex.offset.set(time * .004, time * .0025);
   bus.position.set(6, WATER_Y + 1.9 + Math.sin(time * 1.3) * .05, ((time * 5 + 300) % 3500) - 1150);
   { const tz = 820 + Math.abs(((time * 15) % 3100) - 1550); train.position.set(690, metroY(tz) + .1, tz); }
+  moveTrains();
 
   const f = inCar ? car : P, fy = inCar ? car.g.position.y : hAt(P.x, P.z, P.lvl) + P.y;
   streamTiles(f.x, f.z, 1);
@@ -1694,10 +1818,10 @@ function drawMap() {
 const big = $('big'), bigc = $('bigc'), b2 = bigc.getContext('2d'), TH = Math.atan2(-NORTH[0], -NORTH[1]), TC = Math.cos(TH), TS = Math.sin(TH), WS = .6;
 const bv = { x: 0, z: 0, k: .3, open: false, dirty: false, pts: new Map(), pinch: 0, locked: false };
 const PLACES = [['Rådhuspladsen', -880, -80], ['Tivoli', -712, 160], ['Christiansborg', -490, -478], ['Langebro', 0, 0], ['Knippelsbro', -50, -692], ['Christianshavn', 400, -720], ['Islands Brygge', 240, 300],
-  ['Amager Fælled', 530, 1300], ['Havnevigen', 228, 1437], ['Teglholmen', -250, 1855], ['Sjællandsbroen', 0, 2180], ['Fisketorvet', -200, 1060], ['Hovedbanegården', -720, 365], ['DR Byen', 780, 1080], ['Bryggebroen', 0, 1080],
+  ['Amager Fælled', 530, 1300], ['Havnevigen', 228, 1437], ['Teglholmen', -250, 1855], ['Sjællandsbroen', 0, 2180], ['Fisketorvet', -200, 1060], ['Hovedbanegården', -720, 365], ['Dybbølsbro St.', -490, 930], ['IKEA', -345, 846], ['Kødbyen', -628, 790], ['DR Byen', 780, 1080], ['Bryggebroen', 0, 1080],
   ['Københavns Rådhus', -752, -65, 1], ['Glyptoteket', -488, 82, 1], ['Børsen', -227, -665, 1], ['Den Sorte Diamant', -102, -301, 1], ['BLOX', -124, -65, 1], ['Havneparken', 100, 318, 1], ['Skolen på Islands Brygge', 531, 652, 1],
   ['Ballonparken', 432, 766, 1], ['Skolen, udskolingen', 300, 1085, 1], ['Artillerigården', 304, 970, 1], ['Hekla Idrætspark', 406, 1650, 1], ['Nokken', 132, 1740, 1], ['Bryggeblomsten', 327, 1476, 1], ['Enghave Brygge', -250, 1470, 1],
-  ['Sluseholmen', -250, 2118, 1], ['Bella Sky', 782, 2252, 1], ['Fælledby', 648, 2103, 1], ['Vor Frelsers Kirke', 460, -842, 1], ['Statens Serum Institut', 531, 248, 1], ['Kaktus Towers', -301, 998, 1], ['H.C. Ørstedsværket', -342, 1455, 1], ['Nationalmuseet', -434, -194, 1]];
+  ['Sluseholmen', -250, 2118, 1], ['Bella Sky', 782, 2252, 1], ['Fælledby', 648, 2103, 1], ['Vor Frelsers Kirke', 460, -842, 1], ['Statens Serum Institut', 531, 248, 1], ['Kaktus Towers', -305, 942, 1], ['Tivoli Hotel', -345, 625, 1], ['DGI-byen', -600, 490, 1], ['Rigsarkivet', -384, 470, 1], ['Busterminalen', -388, 1036, 1], ['Skelbækgade', -700, 985, 1], ['H.C. Ørstedsværket', -342, 1455, 1], ['Nationalmuseet', -434, -194, 1]];
 let world = null;
 function worldMap() {      // the whole grid painted once at low resolution
   if (world) return world;
