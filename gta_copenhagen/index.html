@@ -356,31 +356,7 @@ kbd {
 
   // src/data/rail.js
   var RAIL = { D: 6.5, cx: -560, cz: 464, x: [-527, -517, -511, -501, -492, -487, -478, -473, -464, -459], hole: [[-640, 350], [-448, 350], [-448, 2500], [-532, 2500], [-532, 438], [-640, 438]] };
-
-  // src/core/dom.js
-  var $ = (id) => document.getElementById(id);
-  var canvas = $("game");
-
-  // src/engine/renderer.js
-  var renderer;
-  try {
-    if (!window.THREE) throw new Error("three.js missing");
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  } catch (e) {
-    $("err").style.display = "grid";
-    $("start").style.display = "none";
-    throw e;
-  }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  var ANISO = renderer.capabilities.getMaxAnisotropy();
-  var scene = new THREE.Scene();
-  var HORIZON = 15324080;
-  scene.fog = new THREE.Fog(HORIZON, 150, 780);
-  var camera = new THREE.PerspectiveCamera(58, 1, 0.3, 4e3);
-  var M = (c, o) => new THREE.MeshLambertMaterial(Object.assign({ color: c }, o));
-  var B = (c) => new THREE.MeshBasicMaterial({ color: c });
+  var ORESUND = { tracks: [-464, -459], x: -461.5, z: 2200, r: 100, mouth: -300, ramp: [-345, -90], H: 3.6, bridge: [-88, 90], fall: [110, 330], H2: 1.4, xb: 95, r2: 150, turn: Math.PI / 6, len: 1990, pit: [-300, 2294.5, -88, 2305.5] };
 
   // src/core/math.js
   var clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -408,6 +384,80 @@ kbd {
     }
     return out;
   }
+
+  // src/world/rail.js
+  var smooth = (t) => t * t * (3 - 2 * t);
+  var bendZ = ORESUND.z + ORESUND.r;
+  var bendX = ORESUND.x + ORESUND.r;
+  var U1 = ORESUND.r * Math.PI / 2;
+  var U2 = U1 + ORESUND.xb - bendX;
+  var U3 = U2 + ORESUND.r2 * ORESUND.turn;
+  var endX = ORESUND.xb + ORESUND.r2 * Math.sin(ORESUND.turn);
+  var endZ = bendZ + ORESUND.r2 * (1 - Math.cos(ORESUND.turn));
+  var dirX = Math.cos(ORESUND.turn);
+  var dirZ = Math.sin(ORESUND.turn);
+  function oresundY(x) {
+    const t = clamp((x - ORESUND.ramp[0]) / (ORESUND.ramp[1] - ORESUND.ramp[0]), 0, 1), b = 0.2, e = Math.min(t, 1 - t), k = e < b ? e * e / (2 * b * (1 - b)) : (e - b / 2) / (1 - b);
+    return -RAIL.D + (ORESUND.H + RAIL.D) * (t < 0.5 ? k : 1 - k) - (ORESUND.H - ORESUND.H2) * smooth(clamp((x - ORESUND.fall[0]) / (ORESUND.fall[1] - ORESUND.fall[0]), 0, 1));
+  }
+  function oresundPt(u, o = 0) {
+    let x, z, h;
+    if (u < U1) {
+      h = Math.max(u, 0) / ORESUND.r;
+      x = bendX - ORESUND.r * Math.cos(h);
+      z = ORESUND.z + ORESUND.r * Math.sin(h) + Math.min(u, 0);
+    } else if (u < U2) {
+      h = Math.PI / 2;
+      x = bendX + u - U1;
+      z = bendZ;
+    } else {
+      const t = Math.min((u - U2) / ORESUND.r2, ORESUND.turn), d = Math.max(u - U3, 0);
+      h = Math.PI / 2 - t;
+      x = ORESUND.xb + ORESUND.r2 * Math.sin(t) + d * dirX;
+      z = bendZ + ORESUND.r2 * (1 - Math.cos(t)) + d * dirZ;
+    }
+    return [x + o * Math.cos(h), z - o * Math.sin(h), h, oresundY(x)];
+  }
+  var oresundU = (x) => U1 + x - bendX;
+  var oresundGap = (x, z) => x < endX ? Math.abs(z - bendZ) : Math.abs((z - endZ) * dirX - (x - endX) * dirZ);
+  var branch = (x) => ORESUND.tracks.includes(x);
+  var turned = (x) => 80 + Math.PI * (x - RAIL.cx) / 2;
+  var railLen = (x) => turned(x) + (branch(x) ? ORESUND.z - RAIL.cz + ORESUND.len : GZ1 - RAIL.cz);
+  function railPt(x, s) {
+    const r = x - RAIL.cx, q = turned(x), z = RAIL.cz + s - q;
+    if (s < 80) return [-640 + s, RAIL.cz - r, Math.PI / 2, -RAIL.D];
+    if (s < q) {
+      const t = (s - 80) / r;
+      return [RAIL.cx + r * Math.sin(t), RAIL.cz - r * Math.cos(t), Math.PI / 2 - t, -RAIL.D];
+    }
+    return branch(x) && z > ORESUND.z ? oresundPt(z - ORESUND.z, x - ORESUND.x) : [x, z, 0, -RAIL.D];
+  }
+  var metroY = (z) => 7 * smooth(clamp((z - 640) / 130, 0, 1));
+
+  // src/core/dom.js
+  var $ = (id) => document.getElementById(id);
+  var canvas = $("game");
+
+  // src/engine/renderer.js
+  var renderer;
+  try {
+    if (!window.THREE) throw new Error("three.js missing");
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  } catch (e) {
+    $("err").style.display = "grid";
+    $("start").style.display = "none";
+    throw e;
+  }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  var ANISO = renderer.capabilities.getMaxAnisotropy();
+  var scene = new THREE.Scene();
+  var HORIZON = 15324080;
+  scene.fog = new THREE.Fog(HORIZON, 150, 780);
+  var camera = new THREE.PerspectiveCamera(58, 1, 0.3, 4e3);
+  var M = (c, o) => new THREE.MeshLambertMaterial(Object.assign({ color: c }, o));
+  var B = (c) => new THREE.MeshBasicMaterial({ color: c });
 
   // src/engine/batch.js
   var _a = new THREE.Vector3();
@@ -734,7 +784,8 @@ kbd {
   waterTex.repeat.set(520, 520);
   {
     const sh = new THREE.Shape([[-4800, -4800], [4800, -4800], [4800, 4800], [-4800, 4800]].map((q2) => new THREE.Vector2(q2[0], q2[1])));
-    sh.holes.push(new THREE.Path(RAIL.hole.map((q2) => new THREE.Vector2(q2[0], -q2[1]))));
+    const [px0, pz0, , pz1] = ORESUND.pit, px1 = -190;
+    for (const h of [RAIL.hole, [[px0, pz0], [px1, pz0], [px1, pz1], [px0, pz1]]]) sh.holes.push(new THREE.Path(h.map((q2) => new THREE.Vector2(q2[0], -q2[1]))));
     const wg = new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2), wp = wg.attributes.position;
     for (let i = 0; i < wp.count; i++) wg.attributes.uv.setXY(i, (wp.getX(i) + 4800) / 9600, 1 - (wp.getZ(i) + 4800) / 9600);
     const w = new THREE.Mesh(wg, M(6132653, { map: waterTex }));
@@ -750,8 +801,8 @@ kbd {
     q(GX0, GZ1, -HB, 6e3);
     q(HB, GZ1, GX1, 6e3);
     for (let i = 0; i < 70; i++) {
-      const far = 30 + rnd() * 800, z = rnd() < 0.5 ? GZ1 + far : GZ0 - far, x = (rnd() < 0.5 ? -1 : 1) * (100 + rnd() * 700), w2 = 30 + rnd() * 40, h = 14 + rnd() * rnd() * 40;
-      S.box(x, h / 2, z, w2, h, 30 + rnd() * 40, pick(["#9a958c", "#8d8f92", "#a39a8c", "#8a8378"]));
+      const far = 30 + rnd() * 800, z = rnd() < 0.5 ? GZ1 + far : GZ0 - far, x = (rnd() < 0.5 ? -1 : 1) * (100 + rnd() * 700), w2 = 30 + rnd() * 40, h = 14 + rnd() * rnd() * 40, d = 30 + rnd() * 40, c = pick(["#9a958c", "#8d8f92", "#a39a8c", "#8a8378"]);
+      if (z < GZ1 || x < 0 || oresundGap(x, z) > 70) S.box(x, h / 2, z, w2, h, d, c);
     }
     const m = CUR.S.toMesh(matSolid, false);
     m.frustumCulled = false;
@@ -888,6 +939,7 @@ kbd {
     [388, GZ0, 404, -110],
     // Stadsgraven, Christianshavns Kanal
     [-735, 170, -665, 235, 1],
+    // Tivoli lake; next line: Grønjordssøen, the Fælled ponds, Havnevigen, the railway cutting
     [470, 930, 600, 1010, 1],
     [505, 1010, 575, 1045, 1],
     [440, 950, 470, 995, 1],
@@ -902,9 +954,46 @@ kbd {
     [-330, 1560, -HB, 1574],
     [-420, 1640, -HB, 1670],
     [-420, 2040, -HB, 2070],
-    [-330, 2108, -HB, 2120]
+    [-330, 2108, -HB, 2120],
+    [...ORESUND.pit, 3],
+    // Enghave Brygge canal, Frederiksholmsløbet, Teglværksløbet, Sluseholmen canal
+    [-224, 1670, -212, 1846.6],
+    [-166, 1865.4, -154, 2040],
+    [-128, 2070, -117, 2098],
+    // two canals on Teglholmen, the inlet behind Metropolis
+    [HB, 2140, 212, 2160],
+    [HB, 2006, 98, 2092],
+    [98, 2024, 122, 2092],
+    [122, 2044, 146, 2092],
+    [146, 2064, 170, 2092],
+    // Ved Slusen: the houseboat basin, the stepped wharf Stiboerne
+    [-203, 997, -156, 1061],
+    // the hotel basin under Cykelslangen
+    [HB, 1952, 284, 1962, 4],
+    [274, 1962, 284, 2084, 4],
+    [284, 2074, 344, 2084, 4],
+    [286, 2112, 338, 2156, 4]
   ];
-  var spans = [[-84, -158, -76, -140], [-84, -740, -76, -722], [-330, -740, -300, -722], [-262, -740, -240, -722], [-499.2, -290, -480.8, -272], [-84, 1560, -76, 1574], [-84, 1640, -76, 1670], [-84, 2040, -76, 2070], [-84, 2108, -76, 2120], [-180, 2108, -172, 2120], [76, 1430, 84, 1441]];
+  var spans = [
+    [-84, -158, -76, -140],
+    [-84, -740, -76, -722],
+    [-330, -740, -300, -722],
+    [-262, -740, -240, -722],
+    [-499.2, -290, -480.8, -272],
+    [-84, 1560, -76, 1574],
+    [-84, 1640, -76, 1670],
+    [-84, 2040, -76, 2070],
+    [-84, 2108, -76, 2120],
+    [-180, 2108, -172, 2120],
+    [76, 1430, 84, 1441],
+    // footbridges, Højbro, Holmens Bro, Marmorbroen
+    [-224, 1676, -212, 1682],
+    [-224, 1760, -212, 1766],
+    [-166, 1908, -154, 1914],
+    [-166, 2032, -154, 2038],
+    [78, 1952, 86, 1962],
+    [162, 1952, 170, 1962]
+  ];
   var decks = [
     [-75, 88, -62, 168],
     [-62, 88, -40, 96],
@@ -915,8 +1004,21 @@ kbd {
     [38, 160, 44, 245],
     [38, 239, 60, 245],
     [38, 200, 60, 205],
-    [-75, 1076, 75, 1084]
+    [-75, 1077, 75, 1083],
+    [50, 2100, 57, 2160],
+    [57, 2103, 67, 2109],
+    [57, 2134, 67, 2139],
+    [67, 2092, 75, 2140],
+    [32, 2160, 75, 2166],
+    // Slusen: the dam, two gates, the quay, the embankment
+    [51, 2086, 53, 2100],
+    [55, 2086, 57, 2100],
+    [32, 2138, 50, 2140],
+    [32, 2140, 34, 2160],
+    // its guide piers and the square of piers
+    ...Array.from({ length: 7 }, (_, i) => [-HB, 1868 + i * 24, -47, 1880 + i * 24])
   ];
+  var havneringen = [-HB, 2126, 50, 2109, 2];
 
   // src/world/collision.js
   var CELL = 50;
@@ -924,6 +1026,7 @@ kbd {
   var foot = [];
   var treeDots = [];
   var reserved = [];
+  var overhead = [];
   function cellsIn(x0, z0, x1, z1, make) {
     const out = [];
     for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) {
@@ -961,9 +1064,13 @@ kbd {
 
   // src/world/terrain.js
   var lilleZ = (x) => -118 - (x + 75) / 150 * 22 - 9 * (1 - x / 75 * (x / 75));
+  function onHavneringen(x, z) {
+    const [x0, z0, x1, z1, hw] = havneringen;
+    return x >= x0 && x <= x1 && Math.abs(z - z0 - (x - x0) / (x1 - x0) * (z1 - z0)) <= hw;
+  }
   function isLand(x, z) {
     if (Math.abs(x) < HB) {
-      if (Math.abs(z - lilleZ(x)) < 3.4) return true;
+      if (Math.abs(z - lilleZ(x)) < 3.4 || onHavneringen(x, z)) return true;
       for (const d of decks) if (inR(d, x, z)) return true;
       return false;
     }
@@ -974,9 +1081,11 @@ kbd {
     return true;
   }
   var free = (x, z, r) => isLand(x + r, z) && isLand(x - r, z) && isLand(x, z + r) && isLand(x, z - r);
+  var bryggeY = (x) => 1.45 * (1 + Math.cos(Math.PI * x / HB));
   function terrainY(x, z) {
     if (Math.abs(x) < HB) {
       if (Math.abs(z - lilleZ(x)) < 3.6) return 1.5 * (1 - x / 75 * (x / 75));
+      if (Math.abs(z - 1080) < 3.2) return bryggeY(x);
       if (x > -46 && x < -40 && z > 96 && z < 142) return 2.4 * Math.pow(Math.sin(Math.PI * (z - 96) / 46), 2);
     }
     return 0;
@@ -1103,6 +1212,18 @@ kbd {
         a += w;
       }
     });
+  }
+  function building(style, x0, z0, x1, z1, h, tint, o) {
+    solid(x0, z0, x1, z1, h, tint);
+    bld(style, x0, z0, x1, z1, 0, h, tint, o);
+  }
+  function courtyard(x0, z0, x1, z1, d, o, gap) {
+    const wings = { n: [x0, z0, x1, z0 + d], s: [x0, z1 - d, x1, z1], w: [x0, z0 + d, x0 + d, z1 - d], e: [x1 - d, z0 + d, x1, z1 - d] };
+    for (const k in wings) {
+      const [a, b, c, e] = wings[k];
+      if (!gap || gap[0] !== k) cityBlock(a, b, c, e, o);
+      else for (const r of k === "n" || k === "s" ? [[a, b, gap[1], e], [gap[2], b, c, e]] : [[a, b, c, gap[1]], [a, gap[2], c, e]]) if (r[2] - r[0] > 1 && r[3] - r[1] > 1) cityBlock(...r, o);
+    }
   }
 
   // src/world/kit/street.js
@@ -1251,7 +1372,7 @@ kbd {
     [-442, 1214, -426, GZ1, { lanes: 4, name: "Sydhavnsgade" }],
     [-426, 1214, -150, 1226, { name: "Vasbygade" }],
     [-426, 1850, -85, 1862, { name: "Teglholm Allé" }],
-    [-250, 1960, -85, 1970, { name: "A.C. Meyers Vænge" }]
+    [-250, 1960, -85, 1970, { name: "Alliancevej" }]
   ];
 
   // src/world/roads.js
@@ -1269,7 +1390,6 @@ kbd {
     }
     if (z > 1200 && x > -424) {
       if (z > 2070 && z < 2170) return { modern: 1, mpal: ["#c9805a", "#d9b25a", "#e3d8be", "#a8b8c8", "#9a5642", "#cf8f6a", "#b9c7b0", "#f1eee6"], slice: 8, h: 17 };
-      if (z > 1670 && z < 2040) return { modern: 1, mpal: ["#9a5642", "#8f5340", "#a8664e", "#5a5450", "#c9b8a0"], h: 22 };
       return { modern: 1, mpal: ["#d8cfc0", "#c9b8a0", "#9a5642", "#b8bec2", "#e9e9e4"], h: 22 };
     }
     if (z > 16) return x > -560 ? { modern: 0.55, h: 22 } : { pal: OLD, h: 20, modern: 0.15 };
@@ -1303,49 +1423,11 @@ kbd {
     for (const c of cut([GX0, GZ0, GX1, GZ1], holes)) if (c[2] - c[0] >= 18 && c[3] - c[1] >= 18) fill(c[0], c[1], c[2], c[3]);
   }
 
-  // src/world/kit/signs.js
-  function sign(text, w, h, bg, fg, x, y, z, ry) {
-    const c = document.createElement("canvas");
-    c.width = 1024;
-    c.height = Math.round(1024 * h / w);
-    const t = c.getContext("2d");
-    t.fillStyle = bg;
-    t.fillRect(0, 0, c.width, c.height);
-    let fs = c.height * 0.7;
-    t.font = `800 ${fs}px "Helvetica Neue", Arial, sans-serif`;
-    const tw = t.measureText(text).width;
-    if (tw > c.width * 0.9) {
-      fs *= c.width * 0.9 / tw;
-      t.font = `800 ${fs}px "Helvetica Neue", Arial, sans-serif`;
-    }
-    t.fillStyle = fg;
-    t.textAlign = "center";
-    t.textBaseline = "middle";
-    t.fillText(text, c.width / 2, c.height / 2 + fs * 0.05);
-    const tex = new THREE.CanvasTexture(c);
-    tex.anisotropy = ANISO;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex }));
-    m.position.set(x, y, z);
-    m.rotation.y = ry || 0;
-    m.userData.own = 1;
-    CURX.push(m);
-  }
-
   // src/world/districts/across-the-water.js
   function describeAcrossTheWater() {
-    reserve(-250, 1e3, -153, 1120);
     reserve(-414, 1380, -270, 1530);
-    reserve(-126.8, 1696, -85, 1794);
-    reserve(-250, 1778, -156, 1846.8);
-    reserve(-250, 1973.2, -85, 2032);
     reserve(735, 1030, 815, 1110);
     reserve(730, 2205, 830, 2295);
-    solid(-246, 1004, -154, 1116, 22, "#c2b8a3");
-    at(-200, 1060, () => {
-      bldNow("modern", -246, 1004, -154, 1116, 0, 22, "#c2b8a3", { roof: "#6f9486", fh: 5.5 });
-      bldNow("glass", -154.4, 1024, -153.6, 1096, 1, 20, "#b5dbe8", { roof: false });
-      sign("FISKETORVET", 28, 3, "#1f3a5a", "#ffffff", -153.2, 17.5, 1060, Math.PI / 2);
-    });
     for (const [cx, cz, h, r] of [[-316, 928, 80, 12], [-294, 957, 60, 11]]) {
       solid(cx - r, cz - r, cx + r, cz + r, h, "#e9e7e0");
       at(cx, cz, () => {
@@ -1353,17 +1435,6 @@ kbd {
         let k = 0;
         for (let y = 4; y < h; y += 3.3) S.geo(GEO.box, mx(cx, y, cz, r * 2.05, 0.35, r * 2.05, k++ * 0.52), "#f1eee6");
       });
-    }
-    {
-      const pts = [[-86, 1080, 0], [-108, 1080, 2.2], [-126, 1072, 4.6], [-129, 1048, 5.6], [-129, 1010, 5.6], [-129, 975, 5.6], [-129, 948, 3], [-129, 926, 0]];
-      for (let i = 0; i < pts.length - 1; i++) {
-        const a = pts[i], b = pts[i + 1], dx = b[0] - a[0], dz = b[1] - a[1], dy = b[2] - a[2], L = Math.hypot(dx, dz, dy);
-        if (b[2] > 1.5 && i < pts.length - 2) addCircle(b[0], b[1], 0.45);
-        at((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, () => {
-          S.box((a[0] + b[0]) / 2, (a[2] + b[2]) / 2, (a[1] + b[1]) / 2, L + 0.8, 0.4, 4.4, "#e8641e", -Math.atan2(dz, dx), Math.atan2(dy, Math.hypot(dx, dz)));
-          if (b[2] > 1.5 && i < pts.length - 2) S.cyl(b[0], (b[2] - 0.2) / 2, b[1], 0.35, b[2] - 0.2, "#d9d6cf");
-        });
-      }
     }
     solid(-400, 1400, -300, 1520, 36, "#8f5a45");
     for (const cx of [-388, -360, -332]) addCircle(cx, 1391, 3.4);
@@ -1375,16 +1446,6 @@ kbd {
         S.cyl(cx, 86, 1391, 3.3, 5, "#c8352b");
       }
     });
-    solid(-126, 1700, -88, 1790, 16, "#dcdad2");
-    at(-107, 1745, () => {
-      for (let k = 0; k < 4; k++) bldNow("modern", -126, 1700 + k * 3, -88 - k * 8, 1790 - k * 3, k * 4, k * 4 + 4, "#dcdad2", { roof: k % 2 ? "#7f9a6a" : "#b9b4a8", fh: 4 });
-    });
-    solid(-246, 1782, -160, 1844, 24, "#3f4f5a");
-    bld("glass", -246, 1782, -160, 1844, 0, 24, "#3f4f5a", { roof: "#2a3238" });
-    for (const x0 of [-246, -190, -134]) {
-      solid(x0, 1976, x0 + 46, 2028, 22, "#e9e9e4");
-      bld("modern", x0, 1976, x0 + 46, 2028, 0, 20, "#e9e9e4", { roof: "#6d7378" });
-    }
     solid(745, 1040, 805, 1100, 45, "#3b5fb5");
     bld("glass", 745, 1040, 805, 1100, 0, 45, "#3b5fb5", { roof: "#27407d", fh: 5 });
     solid(745, 2225, 773, 2247, 76, "#f1eee6");
@@ -1541,6 +1602,34 @@ kbd {
         S.box(px + 10.9, 0.55, row ? z0 + 50 : z0 + 15, 0.5, 1.1, 30, "#4d7a3a");
       });
     }
+  }
+
+  // src/world/kit/signs.js
+  function sign(text, w, h, bg, fg, x, y, z, ry) {
+    const c = document.createElement("canvas");
+    c.width = 1024;
+    c.height = Math.round(1024 * h / w);
+    const t = c.getContext("2d");
+    t.fillStyle = bg;
+    t.fillRect(0, 0, c.width, c.height);
+    let fs = c.height * 0.7;
+    t.font = `800 ${fs}px "Helvetica Neue", Arial, sans-serif`;
+    const tw = t.measureText(text).width;
+    if (tw > c.width * 0.9) {
+      fs *= c.width * 0.9 / tw;
+      t.font = `800 ${fs}px "Helvetica Neue", Arial, sans-serif`;
+    }
+    t.fillStyle = fg;
+    t.textAlign = "center";
+    t.textBaseline = "middle";
+    t.fillText(text, c.width / 2, c.height / 2 + fs * 0.05);
+    const tex = new THREE.CanvasTexture(c);
+    tex.anisotropy = ANISO;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex }));
+    m.position.set(x, y, z);
+    m.rotation.y = ry || 0;
+    m.userData.own = 1;
+    CURX.push(m);
   }
 
   // src/world/districts/boulevard-tivoli.js
@@ -1729,6 +1818,311 @@ kbd {
       S.box(-836, 41.5, -162, 13, 3, 13, COPPER);
       S.cone(-836, 48.5, -162, 5, 11, COPPER);
     });
+  }
+
+  // src/world/kit/polygons.js
+  var turn = (pts) => Math.sign(pts.reduce((a, p, i) => {
+    const q = pts[(i + 1) % pts.length];
+    return a + p[0] * q[1] - q[0] * p[1];
+  }, 0));
+  function grow(pts, d) {
+    const s = turn(pts), n = pts.length, out = (a, b) => {
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      return [s * (b[1] - a[1]) / l, -s * (b[0] - a[0]) / l];
+    };
+    return pts.map((p, i) => {
+      const a = out(pts[(i + n - 1) % n], p), b = out(p, pts[(i + 1) % n]), k = d / Math.max(0.5, 1 + a[0] * b[0] + a[1] * b[1]);
+      return [p[0] + (a[0] + b[0]) * k, p[1] + (a[1] + b[1]) * k];
+    });
+  }
+  function polyWalls(batch, pts, y0, top, y1, col, bay = 3, vv = 0.25) {
+    const s = turn(pts);
+    let u = 0;
+    pts.forEach((a, i) => {
+      const j = (i + 1) % pts.length, b = pts[j], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, u1 = u + l / bay / 4;
+      batch.quad(
+        [[a[0], y0, a[1]], [b[0], y0, b[1]], [top[j][0], y1, top[j][1]], [top[i][0], y1, top[i][1]]],
+        col,
+        [u, 0, u1, vv],
+        [(a[0] + b[0]) / 2 - s * (b[1] - a[1]) / l, y0, (a[1] + b[1]) / 2 + s * (b[0] - a[0]) / l]
+      );
+      u = u1;
+    });
+  }
+  function polyFlat(pts, y, col, down) {
+    for (const t of THREE.ShapeUtils.triangulateShape(pts.map((p) => new THREE.Vector2(p[0], p[1])), [])) {
+      const [a, b, c] = t.map((i) => [pts[i][0], y, pts[i][1]]);
+      S.quad([a, b, c, c], col, null, [a[0], y + (down ? 1 : -1), a[2]]);
+    }
+  }
+  function polySlab(pts, y0, y1, col) {
+    polyWalls(S, pts, y0, pts, y1, col);
+    polyFlat(pts, y1, col);
+    polyFlat(pts, y0, col, 1);
+  }
+  function polySolid(pts, n, h) {
+    const zs = pts.map((p) => p[1]), z0 = Math.min(...zs), d = (Math.max(...zs) - z0) / n;
+    for (let i = 0; i < n; i++) {
+      const a = z0 + i * d, b = a + d, xs = [];
+      pts.forEach((p, k) => {
+        const q = pts[(k + 1) % pts.length];
+        if (p[1] >= a && p[1] <= b) xs.push(p[0]);
+        for (const z of [a, b]) if ((p[1] - z) * (q[1] - z) < 0) xs.push(p[0] + (q[0] - p[0]) * (z - p[1]) / (q[1] - p[1]));
+      });
+      solid(Math.min(...xs), a, Math.max(...xs), b, h);
+    }
+  }
+
+  // src/world/districts/bryggebroen.js
+  var STEEL = "#d5dadc";
+  var STEEL_D = "#a9b0b4";
+  var RAIL_C = "#8d979d";
+  var ASPHALT = "#6b6e72";
+  var FOOT = "#a9a69f";
+  function describeBridge() {
+    const Z2 = 1080, C = -0.5, STEP = 5, SWING = [-35, 20], PIVOT = -15, depth = (x) => x > SWING[0] && x < SWING[1] ? 1.95 : 1.2;
+    addRect({ x0: -64, x1: 64, z0: Z2 + C - 0.4, z1: Z2 + C + 0.4 });
+    for (const x of [-74, 74]) for (const z of [-2, -0.2, 1.5]) {
+      addCircle(x, Z2 + z, 0.14);
+      at(x, Z2, () => S.cyl(x, 0.45, Z2 + z, 0.11, 0.9, RAIL_C));
+    }
+    for (let xa = -75; xa < 75; xa += STEP) at(xa + STEP / 2, Z2, () => {
+      const xb = xa + STEP, xm = xa + STEP / 2, ya = bryggeY(xa), yb = bryggeY(xb), d = depth(xm), ha = Math.abs(xa) < 65 ? 0.55 : 0, hb = Math.abs(xb) < 65 ? 0.55 : 0, len = Math.hypot(STEP, yb - ya), rz = Math.atan2(yb - ya, STEP);
+      const strip = (z0, y0, z1, y1, c, up) => S.quad([[xa, ya + y0, Z2 + z0], [xb, yb + y0, Z2 + z0], [xb, yb + y1, Z2 + z1], [xa, ya + y1, Z2 + z1]], c, null, [xm, (ya + yb) / 2 + (up ? -3 : up === false ? 3 : -0.3), Z2 + C]);
+      strip(-3, 0, C - 0.4, 0, FOOT, true);
+      strip(C + 0.4, 0, 3, 0, ASPHALT, true);
+      if (ha + hb) for (const [z0, z1, up0, up1] of [[-0.4, -0.28, 0, 1], [-0.28, 0.28, 1, 1], [0.28, 0.4, 1, 0]])
+        S.quad([[xa, ya + ha * up0, Z2 + C + z0], [xb, yb + hb * up0, Z2 + C + z0], [xb, yb + hb * up1, Z2 + C + z1], [xa, ya + ha * up1, Z2 + C + z1]], STEEL, null, [xm, (ya + yb) / 2 - 1, Z2 + C]);
+      else strip(C - 0.4, 0, C + 0.4, 0, STEEL_D, true);
+      for (const [e, s] of [[-3, -1], [3, 1]]) {
+        strip(e, 0.06, e, -0.26, STEEL);
+        strip(e, -0.26, C + s * 0.95, -d * 0.55, STEEL_D, false);
+        strip(C + s * 0.95, -d * 0.55, C + s * 0.6, -d, STEEL);
+        S.box(xm, (ya + yb) / 2 + 1.1, Z2 + e * 0.97, len, 0.07, 0.09, RAIL_C, 0, rz);
+        for (const y of [0.25, 0.46, 0.67, 0.88]) PR.box(xm, (ya + yb) / 2 + y, Z2 + e * 0.97, len, 0.025, 0.025, STEEL_D, 0, rz);
+        for (const x of [xa, xm]) PR.box(x, bryggeY(x) + 0.55, Z2 + e * 0.97, 0.05, 1.1, 0.12, RAIL_C);
+      }
+      strip(C - 0.6, -d, C + 0.6, -d, STEEL_D, false);
+      for (const x of [xa, xa + 2.5]) {
+        const y0 = bryggeY(x) + 0.02, y1 = bryggeY(x + 1.2) + 0.02;
+        D.quad([[x, y0, Z2 + 1.55], [x + 1.2, y1, Z2 + 1.55], [x + 1.2, y1, Z2 + 1.45], [x, y0, Z2 + 1.45]], WHITE);
+      }
+    });
+    at(0, Z2, () => {
+      for (const x of [-64, -50, SWING[0] - 0.7, SWING[1] + 0.7, 35, 50, 64]) {
+        const y = bryggeY(x) - 1.2, h = y + 3.4;
+        for (const s of [-1, 1]) S.geo(GEO.cyl, mx(x, y - h / 2, Z2 + C + s * 1.45, 0.17, Math.hypot(h, 2.1), 0.17, Math.PI / 2, -s * Math.atan2(2.1, h)), STEEL_D);
+        S.box(x, y - 0.1, Z2 + C, 0.5, 0.3, 1.6, STEEL_D);
+        S.box(x, -1.3, Z2 + C, 0.16, 0.16, 3.4, STEEL_D);
+      }
+      S.round(PIVOT, -1.4, Z2 + C, 2.1, 4.6, QUAY);
+      S.round(PIVOT, bryggeY(PIVOT) - 2.05, Z2 + C, 1.3, 0.5, STEEL_D);
+      for (const x of SWING) {
+        const y = bryggeY(x) + 0.025;
+        D.quad([[x - 0.1, y, Z2 + 3], [x + 0.1, y, Z2 + 3], [x + 0.1, y, Z2 - 3], [x - 0.1, y, Z2 - 3]], "#2a2c2f");
+        const b = -1.95, t = -1.2, yy = bryggeY(x), s = Math.sign(x);
+        S.quad([[x, yy + t, Z2 + C - 0.95], [x, yy + t, Z2 + C + 0.95], [x, yy + b, Z2 + C + 0.6], [x, yy + b, Z2 + C - 0.6]], STEEL_D, null, [x - s, yy + b, Z2 + C]);
+      }
+      for (const x of [-11.5, 17.5]) {
+        for (const z of [-9, -6, 6, 9]) S.cyl(x, -0.9, Z2 + z, 0.2, 3.4, "#5d4a35");
+        for (const z of [-7.5, 7.5]) S.box(x, 0.2, Z2 + z, 0.3, 0.3, 4, "#5d4a35");
+      }
+      for (const x of [-74.4, 74.4]) S.box(x, -1.75, Z2, 1.2, 3, 6.6, QUAY);
+    });
+    setLayer(2);
+    line([[-76, 1081.5], [-92, 1080.5], [-108, 1075]], 3, ASPHALT);
+    line([[-76, 1078], [-86, 1078]], 2, FOOT);
+    line([[76, 1081.5], [83, 1082], [83, 1118]], 3, ASPHALT);
+    line([[76, 1078], [84, 1077]], 2, FOOT);
+  }
+  function describeCykelslangen() {
+    const path = [[-243, 1064, 0], [-242, 1044, 1.8], [-233, 1030, 3.6], [-220, 1027, 4.9], [-209, 1034, 5.6], [-198, 1048, 5.8], [-184, 1055, 5.8], [-166, 1053, 5.8], [-150, 1052, 5.8], [-136, 1056, 5.5], [-122, 1067, 3.6], [-107, 1076, 1.5], [-88, 1081, 0]];
+    const N = 52, W = 2.3, pts = new THREE.CatmullRomCurve3(path.map((p) => new THREE.Vector3(p[0], p[2], p[1]))).getSpacedPoints(N).map((p) => [p.x, Math.max(0.02, p.y), p.z]);
+    const side = pts.map((p, i) => {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(N, i + 1)], l = Math.hypot(b[0] - a[0], b[2] - a[2]);
+      return [-(b[2] - a[2]) / l * W, (b[0] - a[0]) / l * W];
+    });
+    for (let i = 0; i < N; i++) {
+      const a = pts[i], b = pts[i + 1], low = a[1] < 2.2, post = i % 4 === 2 && a[1] > 2 && (a[0] < -154 || a[0] > -126);
+      if (post) addCircle(a[0], a[2], 0.4);
+      if (low && a[1] > 0.35) addCircle(a[0], a[2], W);
+      at(a[0], a[2], () => {
+        const e = (p, s, k, y) => [p[0] + s[0] * k, p[1] + y, p[2] + s[1] * k], sa = side[i], sb = side[i + 1], mid = [(a[0] + b[0]) / 2, a[1] - 0.4, (a[2] + b[2]) / 2];
+        S.quad([e(a, sa, 1, 0), e(b, sb, 1, 0), e(b, sb, -1, 0), e(a, sa, -1, 0)], "#e8641e", null, [mid[0], a[1] - 3, mid[2]]);
+        if (!low) S.quad([e(a, sa, 0.6, -0.75), e(b, sb, 0.6, -0.75), e(b, sb, -0.6, -0.75), e(a, sa, -0.6, -0.75)], "#b9bec0", null, [mid[0], a[1] + 3, mid[2]]);
+        for (const k of [-1, 1]) {
+          S.quad([e(a, sa, k, 0.1), e(b, sb, k, 0.1), low ? [b[0] + sb[0] * k, 0, b[2] + sb[1] * k] : e(b, sb, k * 0.6, -0.75), low ? [a[0] + sa[0] * k, 0, a[2] + sa[1] * k] : e(a, sa, k * 0.6, -0.75)], "#d9dcdc", null, mid);
+          const p = e(a, sa, k * 0.97, 1.15), q = e(b, sb, k * 0.97, 1.15), h = Math.hypot(q[0] - p[0], q[2] - p[2]), ry = -Math.atan2(q[2] - p[2], q[0] - p[0]), rz = Math.atan2(q[1] - p[1], h);
+          S.box((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2, h + 0.05, 0.06, 0.06, RAIL_C, ry, rz);
+          PR.box((p[0] + q[0]) / 2, (p[1] + q[1]) / 2 - 0.5, (p[2] + q[2]) / 2, h, 0.03, 0.03, RAIL_C, ry, rz);
+          PR.box(p[0], p[1] - 0.55, p[2], 0.05, 1.1, 0.05, RAIL_C);
+        }
+        if (post) S.cyl(a[0], (a[1] - 3.4) / 2, a[2], 0.32, a[1] + 2, "#d9d6cf");
+      });
+    }
+    overhead.push({ pts: pts.map((p) => [p[0], p[2]]), w: 4.2, c: "#e8641e" });
+  }
+  var slab = (r, h, tint, roof, fh) => building("modern", ...r, h, tint, { roof: roof || "#7f858a", fh });
+  function describeAller() {
+    const out = [[-93, 944], [-89.5, 975], [-88, 1010], [-88, 1056], [-96, 1053], [-108, 1048], [-114, 1040], [-126, 1026], [-113, 990]], H = 26, F = 6;
+    overhead.push({ pts: out, c: "#dfe6e8" });
+    polySolid(out, 7, H);
+    at(-104, 1010, () => {
+      polyWalls(T.glass, out, 0, out, H, "#a9c4d2", 3, F / 4);
+      for (let i = 1; i <= F; i++) {
+        const y = i * H / F;
+        polySlab(grow(out, 0.5), y - 0.55, y + (i === F ? 0.5 : 0), "#f1f2ef");
+      }
+      polyFlat(out, H + 0.55, "#9aa2a6");
+      const fins = ["#c8473a", "#e0a030", "#d9dde0", "#5f8fa8", "#d9dde0", "#8a5a7a"];
+      out.forEach((p, i) => {
+        const q = out[(i + 1) % out.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.round(l / 4.5);
+        for (let k = 1; k < n; k++) {
+          const f = (k * 5 + i * 3) % F;
+          S.box(p[0] + (q[0] - p[0]) * k / n, (f + 0.45) * H / F, p[1] + (q[1] - p[1]) * k / n, 0.5, H / F - 0.6, 0.5, fins[(k + i) % 6]);
+        }
+      });
+      S.box(-98, H + 1.6, 1025, 8, 2.4, 30, "#b5dbe8");
+      sign("ALLER", 9, 2.2, "#f1f2ef", "#c8202b", -87.3, H - 2.6, 1046, Math.PI / 2);
+    });
+  }
+  function describeHavneholmen() {
+    setLayer(2);
+    R(-246.8, 995.2, -153.2, 1210.8, WALK);
+    building("glass", -240, 997, -223, 1018, 38, "#dfe6ea", { roof: "#8d949a", fh: 3.3 });
+    building("modern", -223, 1003, -206, 1019, 30, "#eef0ef", { roof: "#8d949a", fh: 3.3 });
+    at(-231, 1007, () => {
+      for (let y = 3.3; y < 38; y += 6.6) S.box(-231.5, y, 1007.5, 17.7, 0.35, 21.7, "#f4f5f3");
+      sign("COPENHAGEN ISLAND", 13, 1.4, "#eef0ef", "#2a3a48", -214.5, 27.8, 1019.2, 0);
+    });
+    at(-180, 1022, () => {
+      for (const [x0, z0, x1, z1] of [[-184, 1006, -172, 1032], [-198, 1036, -188, 1042]]) {
+        S.box((x0 + x1) / 2, -1.7, (z0 + z1) / 2, x1 - x0, 0.7, z1 - z0, WOOD);
+        S.box((x0 + x1) / 2, -1.2, (z0 + z1) / 2, x1 - x0 - 1.6, 0.4, z1 - z0 - 1.6, GRASS);
+        for (let z = z0 + 3; z < z1 - 1; z += 5) S.ball((x0 + x1) / 2 + (z % 3 - 1) * 2, -0.1, z, 1.3, 1.2, 1.3, "#5a9645");
+      }
+    });
+    slab([-206, 1066, -156, 1087], 31, "#cfd6d9");
+    slab([-212, 1087, -166, 1108], 31, "#dfe3e3");
+    building("glass", -212, 1118, -158, 1134, 40, "#c2d3dc", { roof: "#7f858a", fh: 3.6 });
+    building("glass", -187, 1134, -172, 1142, 34, "#8fa9b6");
+    building("glass", -206, 1142, -164, 1157, 40, "#c2d3dc", { roof: "#7f858a", fh: 3.6 });
+    slab([-210, 1166, -158, 1181], 25, "#e6e6e0");
+    slab([-210, 1190, -158, 1205], 25, "#d5d2c8");
+    for (let z = 1072; z < 1204; z += 6) if (rnd() < 0.6) parked(-240, z, 0, pick(CARS));
+    for (let z = 1076; z < 1204; z += 16) tree(-224, z, 0.8);
+    setLayer(2);
+    R(-237, 1068, -229, 1210, ASPHALT);
+    setLayer(2);
+    R(-126.8, 1084, -87, 1290, WALK);
+    R(-124, 1090, -92, 1140, GRASS);
+    line([[-88, 1088], [-108, 1112], [-90, 1146]], 3, GRAVEL);
+    scatter(11, -123, 1092, -93, 1139, (x, z) => Math.abs(z - 1112) > 4);
+    for (const z of [1150, 1220]) {
+      const U = [[-126, z, -88, z + 12], [-126, z + 12, -113, z + 46], [-126, z + 46, -88, z + 58]];
+      setLayer(2);
+      R(-113, z + 12, -88, z + 46, GRASS);
+      for (const [i, r] of U.entries()) {
+        solid(...r, 24, "#f1f1ec");
+        at(-107, z + 29, () => {
+          bldNow("hostel", ...r, 0, 23, "#ffffff", { roof: "#c5c9ca", fh: 3.3 });
+          const ax = i !== 1, n = ax ? 8 : 6;
+          for (let k = 0; k < n; k++) for (let f = 1; f < 7; f += 1) if ((k + f) % 2) for (const s of [0, 1]) {
+            const t = (k + 0.5) / n;
+            S.box(ax ? r[0] + (r[2] - r[0]) * t : r[s * 2], f * 3.3 + 0.5, ax ? r[1 + s * 2] : r[1] + (r[3] - r[1]) * t, ax ? 3.4 : 1.8, 1.15, ax ? 1.8 : 3.4, "#f7f7f3");
+          }
+        });
+      }
+      building("hostel", -100, z + 22, -89, z + 36, 13, "#ffffff", { roof: "#c5c9ca", fh: 3.3 });
+      for (const [x, dz] of [[-108, 17], [-108, 41], [-103, 29], [-95, 41]]) tree(x, z + dz, 0.6);
+    }
+    bikeRow(-104, 1086, 14, true);
+  }
+  function describeFisketorvet() {
+    setLayer(2);
+    R(-336.8, 995.2, -265.2, 1210.8, PLAZA);
+    solid(-334, 1016, -268, 1207, 20, "#d2c3a2");
+    addCircle(-318, 1014, 9);
+    solid(-306, 1008, -268, 1016, 16, "#a9c4d2");
+    at(-301, 1100, () => {
+      bldNow("blind", -334, 1016, -268, 1207, 0, 20, "#dccba6", { roof: "#8d9298", fh: 5, bay: 7 });
+      bldNow("glass", -306, 1008, -268, 1016, 0, 16, "#a9c4d2", { roof: "#8d949a", fh: 4 });
+      S.box(-301, 20.4, 1111.5, 66.6, 0.9, 191.6, "#b9ab8c");
+      S.round(-318, 9, 1014, 9, 18, "#9fc0cf");
+      for (let y = 3; y < 18; y += 3.6) S.round(-318, y, 1014, 9.15, 0.3, "#e9e9e4");
+      S.round(-318, 18.4, 1014, 10, 0.8, "#e9e9e4");
+      for (const [x, z, w, d, h] of [[-300, 1040, 34, 22, 5], [-316, 1090, 22, 40, 4], [-288, 1130, 26, 26, 7], [-304, 1176, 50, 40, 9]]) S.box(x, 20 + h / 2, z, w, h, d, h > 6 ? "#b8a27c" : "#a9adb0");
+      for (let z = 1030; z < 1200; z += 21) S.box(-267.8, 9, z, 0.8, 18, 5, "#c2a878");
+      sign("FISKETORVET", 26, 3, "#1f3a5a", "#ffffff", -287, 13.4, 1007.6, Math.PI);
+    });
+    for (let x = -300; x < -268; x += 8) tree(x, 1001, 0.7);
+  }
+  function describeGemini() {
+    const X2 = 104.5, ZS = [1079, 1105], RO = 17, dz = 13, cut2 = Math.acos(dz / RO), base = 6.4, F = 8, fh = 4.2, top = base + F * fh, out = [];
+    for (const [i, z] of ZS.entries()) for (let k = 0; k <= 15; k++) {
+      const a = cut2 + (2 * Math.PI - 2 * cut2) * k / 15;
+      out.push([X2 + (i ? -1 : 1) * Math.sin(a) * RO, z + (i ? -1 : 1) * Math.cos(a) * RO]);
+    }
+    overhead.push({ pts: out, c: "#dfe9ec" });
+    for (const z of ZS) {
+      addCircle(X2, z, 10.4);
+      solid(X2 - 7, z - 7, X2 + 7, z + 7, top);
+    }
+    at(X2, 1092, () => {
+      for (const z of ZS) {
+        S.round(X2, base / 2, z, 10.4, base, "#b3aea4");
+        S.box(X2 - 10.2, 1.3, z, 0.6, 2.6, 2.4, "#25303a");
+        S.round(X2, top + 1.6, z, 9.4, 2.2, "#dfe6ea");
+        S.ball(X2, top + 2.6, z, 9.2, 1.5, 9.2, "#e4f1f5");
+      }
+      S.box(X2, base / 2, 1092, 6, base, 8, "#a39e94");
+      const wall = grow(out, -1.7);
+      polyWalls(T.glass, wall, base, wall, top, "#c4dde6", 2.6, F / 4);
+      for (let f = 0; f <= F; f++) {
+        const y = base + f * fh;
+        polySlab(out, y - 0.35, y, "#f3f4f1");
+        if (f < F) polyWalls(S, grow(out, -0.12), y, grow(out, -0.12), y + 1, "#b4d6dd");
+      }
+    });
+  }
+  function describeBryggeSide() {
+    setLayer(2);
+    R(87, 984, 121.8, 1060, GRASS);
+    line([[84, 1052], [106, 1030], [120, 1e3]], 3, GRAVEL);
+    scatter(16, 89, 986, 120, 1056, (x, z) => Math.abs(z - 1030 - (106 - x) * 1.2) > 5);
+    R(87, 1060, 121.8, 1270, WALK);
+    building("pale", 96, 928, 111, 962, 47, "#d9d5ca", { roof: "#7f858a" });
+    building("pale", 89, 962, 120, 980, 38, "#cfcabd", { roof: "#7f858a" });
+    at(104, 950, () => {
+      for (let y = 5; y < 46; y += 3.2) S.box(95.6, y, 945, 1.6, 0.9, 22, "#b9ccd4");
+      S.box(103.5, 48.4, 945, 9, 2.8, 14, "#9aa2a6");
+    });
+    building("glass", 88, 1142, 120, 1160, 24, "#c9d6da", { roof: "#7f858a", fh: 3.4 });
+    at(104, 1151, () => {
+      for (let y = 3.4; y < 24; y += 3.4) S.box(104, y, 1151, 32.7, 0.4, 18.7, "#eceeec");
+    });
+    pitch(92, 1174, 117, 1208, "#4f7f5a");
+    for (const z of [1222, 1250]) {
+      slab([88, z, 120, z + 16], 23, "#e3ddd0");
+      at(104, z, () => {
+        for (let y = 3.2; y < 22; y += 3.2) for (const x of [93, 101, 109, 117]) S.box(x, y + 0.4, z + 16.6, 4, 0.9, 1.4, "#cfd8dc");
+      });
+    }
+    for (const z of [1132, 1168, 1214, 1244]) for (const x of [92, 104, 116]) tree(x, z, 0.7);
+    bikeRow(90, 1126, 16, true);
+  }
+  function describeBryggebroen() {
+    reserve(-250, 992, -153, 1212);
+    reserve(-340, 992, -262, 1214);
+    reserve(-126.8, 940, -75, 1290);
+    reserve(85, 926, 121.8, 1062);
+    describeBridge();
+    describeHavneholmen();
+    describeFisketorvet();
+    describeAller();
+    describeCykelslangen();
+    describeGemini();
+    describeBryggeSide();
   }
 
   // src/world/districts/christianshavn-brygge.js
@@ -2022,23 +2416,6 @@ kbd {
       sign("ARTILLERIGÅRDEN", 9, 1, "#3a3d40", "#f1eee6", 342.15, 7.6, 970, Math.PI / 2);
     });
     scatter(7, 280, 951, 328, 989);
-    solid(87, 934, 113, 986, 42, "#e9e7e0");
-    at(100, 960, () => {
-      for (const cz of [947, 973]) {
-        S.cyl(100, 21, cz, 11, 42, "#e9e7e0");
-        for (let y = 4; y < 42; y += 3.6) S.geo(GEO.ring, mx(100, y, cz, 13, 13, 13).multiply(RX), "#cfd8dc");
-        S.cyl(100, 42.6, cz, 12.4, 1.2, "#cfe6ee");
-      }
-    });
-    for (const px of [-45, 0, 45]) at(px, 1080, () => {
-      S.box(px, -0.3, 1080, 50, 0.6, 8, "#8d949a");
-      S.box(px, -1.7, 1080, 1.2, 2.8, 6, CONC);
-      for (const s of [-1, 1]) {
-        S.box(px, 1.05, 1080 + s * 3.9, 50, 0.07, 0.07, "#5d6a73");
-        for (let x = px - 25; x < px + 25; x += 5) S.box(x, 0.52, 1080 + s * 3.9, 0.07, 1.05, 0.07, "#5d6a73");
-      }
-      mk(px - 25, 1079.94, px + 25, 1080.06);
-    });
   }
 
   // src/world/districts/hekla.js
@@ -2229,7 +2606,7 @@ kbd {
       const x = 141 + 207 * t;
       lamp(x, zd(x) - 7.6, 0, 1);
     }
-    for (const b of [[150, 1014, 232, 1030], [206, 1040, 232, 1060], [240, 1014, 342, 1034], [90, 1100, 120, 1150], [90, 1176, 120, 1270]]) cityBlock(b[0], b[1], b[2], b[3], { modern: 1, h: 24 });
+    for (const b of [[150, 1014, 232, 1030], [206, 1040, 232, 1060], [240, 1014, 342, 1034]]) cityBlock(b[0], b[1], b[2], b[3], { modern: 1, h: 24 });
   }
   var SCH = "#a8573f";
   function describeUdskoling() {
@@ -2478,18 +2855,6 @@ kbd {
     });
   }
 
-  // src/world/rail.js
-  function railPt(x, s) {
-    const r = x - RAIL.cx, q = Math.PI * r / 2;
-    if (s < 80) return [-640 + s, RAIL.cz - r, Math.PI / 2];
-    if (s < 80 + q) {
-      const t = (s - 80) / r;
-      return [RAIL.cx + r * Math.sin(t), RAIL.cz - r * Math.cos(t), Math.PI / 2 - t];
-    }
-    return [x, RAIL.cz + s - 80 - q, 0];
-  }
-  var metroY = (z) => 7 * ((t) => t * t * (3 - 2 * t))(clamp((z - 640) / 130, 0, 1));
-
   // src/world/districts/metro.js
   function describeMetro() {
     addRect({ x0: 685.6, x1: 694.4, z0: 640, z1: 705 });
@@ -2569,7 +2934,7 @@ kbd {
     setLayer(2);
     R(176, 1830, 344, 1950, "#b79a68");
     line([[190, 1844], [330, 1844], [330, 1874], [190, 1874], [190, 1906], [330, 1906], [330, 1936], [190, 1936]], 4, "#9a7d4e");
-    line([[141, 1655], [150, 1804], [160, 1914], [150, 2160]], 3, GRAVEL);
+    line([[141, 1655], [150, 1804], [160, 1914], [166, 1950]], 3, GRAVEL);
     line([[348, 1824], [176, 1824]], 3, GRAVEL);
     for (let i = 0; i < 16; i++) {
       const x = 92 + i % 4 * 17 + rnd() * 5, z = 1670 + (i / 4 | 0) * 30 + rnd() * 8, w = 4 + rnd() * 3, d = 4 + rnd() * 3, c = pick(HUTS), rc = pick(["#2a2b2e", "#7a3b2e", "#5a7d4a"]);
@@ -2594,9 +2959,9 @@ kbd {
       S.box(66.5, -0.2, 1996, 17, 0.4, 12, WOOD);
       for (const [kx, kc] of [[62, "#d9662b"], [65, "#e6b23c"], [68, "#2f6fa8"], [71, "#c8352b"]]) S.box(kx, 0.22, 1996, 0.6, 0.35, 5, kc);
     });
-    scatter(100, 88, 1660, 342, 2160, (x, z) => !(x > 174 && x < 346 && z > 1828 && z < 1952));
-    scatter(45, 88, 1660, 342, 2160, (x, z) => !(x > 174 && x < 346 && z > 1828 && z < 1952), 1);
-    scatter(40, 88, 2196, 342, 2325);
+    scatter(60, 88, 1660, 342, 1950, (x, z) => !(x > 174 && z > 1828));
+    scatter(28, 88, 1660, 342, 1950, (x, z) => !(x > 174 && z > 1828), 1);
+    scatter(40, 88, 2196, 342, 2325, (x, z) => oresundGap(x, z) > 15);
   }
 
   // src/world/districts/juletrae.js
@@ -2649,9 +3014,131 @@ kbd {
     });
   }
 
+  // src/world/districts/oresund-line.js
+  function describeOresundLine() {
+    const BAL = "#7b756c", STEEL2 = "#3a3632", BED = "#5d554c", DARK2 = "#15171a", RUST = "#8f5a42", RUSTD = "#6a4433", TURF = "#8aa858";
+    const RD = RAIL.D, [bx0, bx1] = ORESUND.bridge, [px0, pz0, px1, pz1] = ORESUND.pit, zc = (pz0 + pz1) / 2, mouth = oresundU(px0), west = oresundU(bx0), east = oresundU(bx1);
+    const p3 = (u, o, dy) => {
+      const p = oresundPt(u, o);
+      return [p[0], p[3] + dy, p[1]];
+    };
+    const beam = (u0, u1, o, dy, w, h, c, B2 = S) => {
+      const a = p3(u0, o, dy), b = p3(u1, o, dy), l = Math.hypot(b[0] - a[0], b[2] - a[2]);
+      B2.box((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, Math.hypot(l, b[1] - a[1]) + 0.06, h, w, c, Math.atan2(a[2] - b[2], b[0] - a[0]), Math.atan2(b[1] - a[1], l));
+    };
+    const slab2 = (u, o0, o1, y0, y1, t, c, B2 = S) => {
+      const p = oresundPt(u, (o0 + o1) / 2);
+      B2.box(p[0], (y0 + y1) / 2, p[1], o1 - o0, y1 - y0, t, c, p[2]);
+    };
+    const each = (u0, u1, step, fn) => {
+      const n = Math.ceil((u1 - u0) / step);
+      for (let i = 0; i < n; i++) {
+        const a = u0 + (u1 - u0) * i / n, b = u0 + (u1 - u0) * (i + 1) / n, p = oresundPt((a + b) / 2);
+        at(p[0], p[1], () => fn(a, b));
+      }
+    };
+    const tracks = (a, b) => {
+      for (const t of [-2.5, 2.5]) {
+        beam(a, b, t, 0.04, 2.6, 0.08, BED);
+        for (const o of [-0.72, 0.72]) beam(a, b, t + o, 0.16, 0.12, 0.16, STEEL2);
+      }
+    };
+    each(0, 40, 5, tracks);
+    each(mouth, 900, 6, tracks);
+    each(900, ORESUND.len, 40, tracks);
+    const deg = Math.PI / 180, wallAt = (a) => ORESUND.r - (ORESUND.x + ORESUND.r + 448) / Math.cos(a), top = -0.02;
+    at(-456, 2235, () => {
+      const u0 = 17 * deg * ORESUND.r, far = Math.acos((ORESUND.x + ORESUND.r + 448) / (ORESUND.r + 6)), n = 6;
+      for (let i = 0; i < n; i++) {
+        const a = 17 * deg + (far - 17 * deg) * i / n, b = 17 * deg + (far - 17 * deg) * (i + 1) / n, y = (v2) => (v2[1] = top, v2);
+        const v = [y(p3(a * ORESUND.r, -6, 0)), y(p3(b * ORESUND.r, -6, 0)), y(p3(b * ORESUND.r, Math.max(wallAt(b), -6), 0)), y(p3(a * ORESUND.r, wallAt(a), 0))], mid = [v[0][0], -30, v[0][2]];
+        S.quad(v, TURF, null, mid);
+        S.quad(v.map((q) => [q[0], -1.2, q[2]]), DARK2, null, [v[0][0], 30, v[0][2]]);
+        beam(a * ORESUND.r, b * ORESUND.r, -6, RD / 2 - 0.3, 0.5, RD + 0.6, "#918c82");
+        beam(a * ORESUND.r, b * ORESUND.r, -6, RD + 0.55, 0.25, 1.1, "#6d7378");
+      }
+      slab2(u0, -6.3, wallAt(17 * deg), -1.4, 0.3, 0.8, CONC);
+      slab2(u0, -6.3, -5.4, -RD, -1.4, 0.8, CONC);
+      slab2(u0, 6, wallAt(17 * deg), -RD, -1.4, 0.8, CONC);
+      slab2(u0, -6.3, wallAt(17 * deg), 0.3, 1.1, 0.25, "#6d7378");
+      slab2(23 * deg * ORESUND.r, -6, wallAt(23 * deg), -RD, -1.2, 0.2, DARK2);
+    });
+    reserve(-422.8, pz0 - 10, -75, pz1 + 10);
+    setLayer(1);
+    R(-422.8, pz0 - 10, px0, pz1 + 10, TURF);
+    setLayer(2);
+    line([[-420, zc], [px0 - 12, zc]], 3, GRAVEL);
+    line([[px0 - 6, pz0 - 7], [px0 - 6, pz1 + 7]], 3, GRAVEL);
+    line([[px0 - 12, zc], [px0 - 6, zc]], 3, GRAVEL);
+    for (let x = -410; x < px0 - 16; x += 17) for (const o of [-8, 8]) tree(x, zc + o, 0.85);
+    at(px0 + 2, zc, () => {
+      const y = oresundPt(mouth)[3];
+      for (const o of [-2.6, 2.6]) slab2(mouth + 0.1, o - 2.3, o + 2.3, y, -0.7, 0.3, DARK2);
+      slab2(mouth + 0.5, -5.5, 5.5, -0.8, 0.3, 1, CONC);
+      for (const o of [-5.2, 0, 5.2]) slab2(mouth + 0.5, o - 0.3, o + 0.3, y - 0.5, -0.8, 1, CONC);
+    });
+    each(mouth, west, 6, (a, b) => {
+      beam(a, b, 0, -0.3, 11, 0.6, BAL);
+      if (oresundPt(b)[3] > 0.2) for (const s of [-1, 1]) {
+        const v = (u, o, y) => {
+          const p = oresundPt(u, s * o);
+          return [p[0], y === void 0 ? Math.max(p[3] + 0.9, 1.1) : y, p[1]];
+        }, i = p3(a, 0, -30);
+        S.quad([v(a, 5.95, -0.1), v(b, 5.95, -0.1), v(b, 5.95), v(a, 5.95)], CONC, null, p3(a, 0, 0));
+        S.quad([v(a, 5.4, -1), v(b, 5.4, -1), v(b, 5.4), v(a, 5.4)], CONC, null, p3(a, s * 20, 0));
+        S.quad([v(a, 5.95), v(b, 5.95), v(b, 5.4), v(a, 5.4)], "#c9c5bb", null, i);
+      }
+    });
+    addOcc(-150, pz0, px1, pz1, 4);
+    const H = ORESUND.H, piers = [bx0, -54, -18, 18, 54, bx1];
+    for (let i = 0; i < piers.length - 1; i++) {
+      const a = piers[i], b = piers[i + 1], m = (a + b) / 2, l = b - a;
+      at(m, zc, () => {
+        S.box(m, H - 0.35, zc, l, 0.5, 10.4, RUSTD);
+        for (const s of [-1, 1]) {
+          S.box(m, H + 0.35, zc + s * 5.3, l, 2.1, 0.3, RUST);
+          for (const y of [-0.7, 1.4]) S.box(m, H + y, zc + s * 5.3, l, 0.14, 0.8, RUSTD);
+          for (let x = a + 1.5; x < b; x += 3) S.box(x, H + 0.35, zc + s * 5.55, 0.14, 2, 0.3, RUSTD);
+        }
+      });
+      if (i) at(a, zc, () => {
+        S.box(a, -0.1, zc, 2, 5.9, 12, GRANITE);
+        S.box(a, -1.6, zc, 3.4, 1.6, 14, GRANITE);
+      });
+    }
+    for (const [x, s] of [[bx0, -1], [bx1, 1]]) at(x, zc, () => {
+      S.box(x, H / 2 - 0.65, zc, 1.8, H - 0.3, 13.2, GRANITE);
+      S.box(x + s * 1.1, H / 2 - 0.3, zc, 1.4, H + 0.5, 13.2, GRANITE);
+    });
+    addRect({ x0: bx1 - 0.9, x1: bx1 + 3, z0: zc - 6.6, z1: zc + 6.6 });
+    addRect({ x0: px1 - 1, x1: bx0 + 0.9, z0: zc - 6.6, z1: zc + 6.6 });
+    const toe = (u) => 5.2 + 1.5 * oresundPt(u)[3] * Math.min(1, 0.2 + (u - east) / 25);
+    const bank = (a, b) => {
+      const v = (u, o, y) => {
+        const p = oresundPt(u, o);
+        return [p[0], y ? p[3] : -0.05, p[1]];
+      };
+      S.quad([v(a, -5.2, 1), v(b, -5.2, 1), v(b, 5.2, 1), v(a, 5.2, 1)], BAL, null, p3(a, 0, -30));
+      for (const s of [-1, 1]) S.quad([v(a, s * 5.2, 1), v(b, s * 5.2, 1), v(b, s * toe(b)), v(a, s * toe(a))], TURF, null, p3(a, 0, -30));
+    };
+    each(east + 1, 900, 6, bank);
+    each(900, ORESUND.len, 40, bank);
+    for (let u = east + 6; oresundPt(u)[1] < 2350; u += 3) {
+      const p = oresundPt(u);
+      addCircle(p[0], p[1], toe(u));
+    }
+    for (let u = mouth + 20; oresundPt(u)[1] < GZ1; u += 45) {
+      const p = oresundPt(u), y = p[3];
+      at(p[0], p[1], () => {
+        for (const o of [-4.8, 4.8]) slab2(u, o - 0.13, o + 0.13, y - 0.2, y + 6.4, 0.26, POLE, PR);
+        slab2(u, -4.9, 4.9, y + 6.1, y + 6.35, 0.26, POLE, PR);
+      });
+    }
+  }
+
   // src/world/districts/railway.js
   function describeRailway() {
-    const RD = RAIL.D, BAL = "#7b756c", STEEL = "#3a3632", BED = "#5d554c", DARK = "#15171a";
+    const RD = RAIL.D, BAL = "#7b756c", STEEL2 = "#3a3632", BED = "#5d554c", DARK2 = "#15171a";
     reserve(-805, 321, -635, 442);
     reserve(-635, 321.2, -555.2, 350);
     reserve(-422.8, 398.2, -265.2, 974.8);
@@ -2664,14 +3151,14 @@ kbd {
     R(-422.8, 995.2, -353.2, 1076, "#4a4c50");
     at(-586, 394, () => flat(S, [-640, 350, -532, 438], -RD, BAL));
     for (let z = 350; z < GZ1; ) {
-      const z0 = z, z1 = Math.min((Math.floor(z / 125) + 1) * 125, GZ1), zm = (z0 + z1) / 2;
+      const z0 = z, z1 = Math.min((Math.floor(z / 125) + 1) * 125, z < ORESUND.z ? ORESUND.z : GZ1), zm = (z0 + z1) / 2;
       z = z1;
       at(-490, zm, () => flat(S, [-532, z0, -448, z1], -RD, BAL));
       if (z1 > RAIL.cz) {
         const a = Math.max(z0, RAIL.cz), m = (a + z1) / 2, l = z1 - a;
-        for (const x of RAIL.x) at(x, m, () => {
+        for (const x of RAIL.x) if (z0 < ORESUND.z || !ORESUND.tracks.includes(x)) at(x, m, () => {
           S.box(x, -RD + 0.04, m, 2.6, 0.08, l, BED);
-          for (const o of [-0.72, 0.72]) S.box(x + o, -RD + 0.16, m, 0.12, 0.16, l, STEEL);
+          for (const o of [-0.72, 0.72]) S.box(x + o, -RD + 0.16, m, 0.12, 0.16, l, STEEL2);
         });
       }
     }
@@ -2679,24 +3166,27 @@ kbd {
       const r = x - RAIL.cx, zk = RAIL.cz - r, n = 12, dt = Math.PI / 2 / n;
       at(-600, zk, () => {
         S.box(-600, -RD + 0.04, zk, 80, 0.08, 2.6, BED);
-        for (const o of [-0.72, 0.72]) S.box(-600, -RD + 0.16, zk + o, 80, 0.16, 0.12, STEEL);
-        S.box(-639.8, -RD + 2.7, zk, 0.4, 5.4, 4.4, DARK);
+        for (const o of [-0.72, 0.72]) S.box(-600, -RD + 0.16, zk + o, 80, 0.16, 0.12, STEEL2);
+        S.box(-639.8, -RD + 2.7, zk, 0.4, 5.4, 4.4, DARK2);
       });
       at(RAIL.cx + r * 0.7, RAIL.cz - r * 0.7, () => {
         for (let i = 0; i < n; i++) {
           const t = (i + 0.5) * dt, s = Math.sin(t), c = Math.cos(t), L = 2 * Math.sin(dt / 2) * 1.03;
           S.box(RAIL.cx + r * s, -RD + 0.04, RAIL.cz - r * c, r * L, 0.08, 2.6, BED, -t);
-          for (const o of [-0.72, 0.72]) S.box(RAIL.cx + (r + o) * s, -RD + 0.16, RAIL.cz - (r + o) * c, (r + o) * L, 0.16, 0.12, STEEL, -t);
+          for (const o of [-0.72, 0.72]) S.box(RAIL.cx + (r + o) * s, -RD + 0.16, RAIL.cz - (r + o) * c, (r + o) * L, 0.16, 0.12, STEEL2, -t);
         }
       });
     }
     at(-490, GZ1 - 2, () => {
-      for (const x of RAIL.x) S.box(x, -RD + 2.7, GZ1 - 0.25, 4.4, 5.4, 0.4, DARK);
+      for (const x of RAIL.x) if (!ORESUND.tracks.includes(x)) S.box(x, -RD + 2.7, GZ1 - 0.25, 4.4, 5.4, 0.4, DARK2);
     });
-    for (let z = 500; z < GZ1 - 20; z += 62.5) at(-490, z, () => {
-      for (const x of [-531, -449]) PR.box(x, -RD + 3.15, z, 0.3, 6.3, 0.3, POLE);
-      PR.box(-490, -RD + 6.2, z, 82.3, 0.25, 0.3, POLE);
-    });
+    for (let z = 500; z < GZ1 - 20; z += 62.5) {
+      const xe = z > ORESUND.z ? -467 : -449;
+      at(-490, z, () => {
+        for (const x of [-531, xe]) PR.box(x, -RD + 3.15, z, 0.3, 6.3, 0.3, POLE);
+        PR.box((xe - 531) / 2, -RD + 6.2, z, xe + 531.3, 0.25, 0.3, POLE);
+      });
+    }
     at(-546, 394, () => {
       for (const z of [372.5, 386.5, 400.5, 426]) S.box(-546, -RD / 2 - 0.45, z, 16, RD - 0.9, 1, QUAY);
     });
@@ -2894,6 +3384,573 @@ kbd {
     });
   }
 
+  // src/world/kit/boats.js
+  var local = (x, z, ry, fn) => {
+    setPM(new THREE.Matrix4().makeRotationY(ry).setPosition(x, 0, z));
+    fn();
+    setPM(null);
+  };
+  function hull(w, l, y, c) {
+    const h = y + 2.1;
+    S.box(0, y - h / 2, -w * 0.25, w, h, l - w * 0.5, c);
+    S.box(0, y - h / 2, l / 2 - w * 0.5, w * 0.707, h, w * 0.707, c, Math.PI / 4);
+  }
+  var motorboat = (x, z, ry, l, c) => local(x, z, ry, () => {
+    const w = l * 0.34;
+    hull(w, l, -1.1, c);
+    S.box(0, -0.75, l * 0.02, w * 0.7, 0.7, l * 0.34, "#e9e4d8");
+    S.box(0, -0.7, l * 0.1, w * 0.72, 0.3, l * 0.2, "#1b2530");
+  });
+  var sailboat = (x, z, ry, l, c) => local(x, z, ry, () => {
+    const w = l * 0.3;
+    hull(w, l, -1, c);
+    S.box(0, -0.8, -l * 0.05, w * 0.5, 0.45, l * 0.3, "#e9e4d8");
+    S.cyl(0, l * 0.5 - 1, l * 0.1, 0.06, l * 1.05, "#d9dde0");
+    S.box(0, 0.5, -l * 0.14, 0.16, 0.2, l * 0.45, "#3f5f7a");
+  });
+  var houseboat = (x, z, ry, l, c, roof) => local(x, z, ry, () => {
+    S.box(0, -1.5, 0, 5.2, 1.4, l, "#5d6166");
+    S.box(0, 0.5, -0.4, 4.4, 2.6, l - 3, c);
+    S.box(0, 1.9, -0.4, 4.9, 0.25, l - 2.4, roof);
+    for (let a = -l / 2 + 2.6; a < l / 2 - 2.4; a += 2.4) S.box(0, 0.75, a, 4.5, 1, 1.3, "#25303a");
+    S.box(0, 2.3, -l * 0.2, 2.4, 0.7, l * 0.22, c);
+  });
+  var oldShip = (x, z, ry, l, c) => local(x, z, ry, () => {
+    const w = l * 0.22;
+    hull(w, l, 0.5, c);
+    S.box(0, 0.62, -w * 0.25, w * 1.03, 0.22, l - w * 0.5, "#e9e4d8");
+    S.box(0, 1.8, -l * 0.3, w * 0.72, 2.3, l * 0.2, "#f1eee6");
+    S.box(0, 2.3, -l * 0.3, w * 0.74, 0.8, l * 0.17, "#25303a");
+    S.box(0, 3.1, -l * 0.3, w * 0.85, 0.2, l * 0.24, "#8a6c45");
+    S.box(0, 0.9, l * 0.08, w * 0.55, 0.5, l * 0.24, "#8a6c45");
+    S.cyl(0, 4.4, l * 0.24, 0.13, 8, "#8a6c45");
+    S.cyl(0, 4, -l * 0.16, 0.11, 7, "#8a6c45");
+    S.cyl(0, 4, -l * 0.38, 0.5, 2, "#2a2b2e");
+  });
+
+  // src/world/districts/sluseholmen.js
+  var METROPOLIS = [
+    [-443.7, -573],
+    [-449.4, -579],
+    [-447.3, -583],
+    [-448.5, -587],
+    [-441.4, -591],
+    [-443.9, -597.5],
+    [-437.8, -602],
+    [-437.5, -606.4],
+    [-433.9, -608.8],
+    [-431.4, -608],
+    [-422.4, -594],
+    [-427.1, -588],
+    [-430.4, -577.4],
+    [-427.2, -567],
+    [-417.9, -559],
+    [-422.2, -542.2],
+    [-425.6, -540.6],
+    [-429.3, -544.8],
+    [-434.7, -546.7],
+    [-437.1, -549.7],
+    [-435.6, -554],
+    [-442.7, -556.9],
+    [-444.8, -559.4],
+    [-447.5, -565.4],
+    [-444, -570]
+  ].map(([x, z]) => [-99.5 + (x + 433.6) * 0.84, 2089 + (z + 574.7) * 0.52]);
+  var OFFICE = [[-136, 2131], [-106, 2130], [-91, 2139], [-93, 2154], [-108, 2161], [-134, 2157]];
+  function describeSluseholmen() {
+    reserve(-130, 2070, -75, 2108);
+    reserve(-142, 2120, -75, 2166);
+    setLayer(2);
+    R(-117, 2070, -75, 2108, "#c4beb2");
+    R(-142, 2120, -75, 2166, WALK);
+    R(-88, 2130, -86, 2160, "#7f9a55");
+    overhead.push({ pts: METROPOLIS, c: "#b7cdda" }, { pts: OFFICE, c: "#8fb0c4" });
+    polySolid(METROPOLIS, 5, 45);
+    at(-99, 2089, () => {
+      const F = 11, H = 45 / F, slab2 = grow(METROPOLIS, 0.55), wall = grow(METROPOLIS, -0.25);
+      polyWalls(T.glass, wall, 0, wall, H, "#9fb4c2", 2.4, 0.25);
+      for (let i = 1; i < F; i++) {
+        polyWalls(T.hostel, METROPOLIS, i * H, METROPOLIS, (i + 1) * H, "#d6eaf7", 2.6, 0.25);
+        polySlab(slab2, i * H - 0.3, i * H + 0.4, "#dcedf7");
+      }
+      polySlab(slab2, 44.8, 45.7, "#d3e2eb");
+      polyFlat(METROPOLIS, 45.75, "#8d979d");
+      for (const [x, z, w, d] of [[-101, 2078, 7, 6], [-105, 2088, 7, 6], [-98, 2099, 8, 6]]) {
+        S.box(x, 47.2, z, w, 3, d, "#25303a");
+        S.box(x, 48.8, z, w + 1.2, 0.3, d + 1.2, "#a5533f");
+        for (const a of [-1, 1]) for (const b of [-1, 1]) S.box(x + a * w / 2, 47.2, z + b * d / 2, 0.35, 3, 0.35, "#a5533f");
+      }
+      for (let z = 2076; z < 2098; z += 5) (z % 2 ? sailboat : motorboat)(-119.6, z, Math.PI / 2, 6, "#f1eee6");
+    });
+    polySolid(OFFICE, 4, 18);
+    at(-114, 2146, () => {
+      const top = grow(OFFICE, 2.2);
+      polyWalls(T.glass, OFFICE, 0, top, 18, "#8fb4d6", 2.6, 1.25);
+      polyFlat(top, 18, "#6d7f8c");
+      S.box(-116, 19, 2146, 16, 2, 10, "#8d979d");
+      OFFICE.forEach((p, i) => {
+        for (const y of [6, 12]) {
+          const k = grow(OFFICE, 2.2 * y / 18 + 0.12), q = k[(i + 1) % k.length];
+          S.box((k[i][0] + q[0]) / 2, y, (k[i][1] + q[1]) / 2, Math.hypot(q[0] - k[i][0], q[1] - k[i][1]), 0.5, 0.3, "#dfe8ee", -Math.atan2(q[1] - k[i][1], q[0] - k[i][0]));
+        }
+      });
+    });
+    for (const z of [2134, 2142, 2156]) tree(-87, z, 0.7);
+    bench(-86.5, 2076, Math.PI / 2);
+    bench(-86.5, 2150, Math.PI / 2);
+  }
+
+  // src/world/districts/sluselobet.js
+  var RAILING = "#7f939c";
+  var COBBLE = "#a3917f";
+  var OCHRE = "#e5a92b";
+  var DGREEN = "#24453f";
+  var PANE = "#25303a";
+  var ROOF = "#a8432e";
+  var HULLS = ["#f1eee6", "#e9e4d8", "#2f5f9e", "#f1eee6", "#7a3b2e", "#d9dde0"];
+  var WALLS = ["#3f5560", "#7a3b2e", "#e9e4d8", "#5a6b52", "#2a2b2e", "#a89f8e"];
+  var TINROOFS = ["#5d6166", "#7a7f84", "#8a5a45", "#4a4c50"];
+  var bollard = (x, z, c) => {
+    addCircle(x, z, 0.28);
+    at(x, z, () => S.cyl(x, 0.45, z, 0.27, 0.9, c || GRANITE));
+  };
+  function railing(x0, z0, x1, z1) {
+    const l = Math.hypot(x1 - x0, z1 - z0), ry = -Math.atan2(z1 - z0, x1 - x0), n = Math.ceil(l / 2.4);
+    for (const y of [0.4, 0.7, 1.05]) S.box((x0 + x1) / 2, y, (z0 + z1) / 2, l, 0.05, 0.05, RAILING, ry);
+    for (let i = 0; i <= n; i++) S.box(x0 + (x1 - x0) * i / n, 0.53, z0 + (z1 - z0) * i / n, 0.07, 1.06, 0.07, RAILING);
+  }
+  var quayLamp = (x, z, dx) => {
+    addCircle(x, z, 0.12);
+    at(x, z, () => {
+      PR.cyl(x, 2.6, z, 0.06, 5.2, RAILING);
+      PR.box(x + dx * 0.4, 5.2, z, 0.8, 0.07, 0.07, RAILING);
+      PR.cone(x + dx * 0.8, 5, z, 0.42, 0.3, RAILING);
+      PR.cyl(x + dx * 0.8, 4.82, z, 0.2, 0.08, GLOW);
+    });
+  };
+  function describeHavneringen() {
+    const [x0, z0, x1, z1, hw] = havneringen, L = Math.hypot(x1 - x0, z1 - z0), isle = Array.from({ length: 14 }, (_, i) => {
+      const a = i / 14 * 2 * Math.PI;
+      return [1 + Math.cos(a) * 16, 2115.7 + Math.sin(a) * 8.5];
+    });
+    bollard(-77, 2126.3, "#5d6166");
+    bollard(52.5, 2108.7);
+    at(0, 2116, () => {
+      setPM(new THREE.Matrix4().makeRotationY(Math.atan2(z0 - z1, x1 - x0)).setPosition((x0 + x1) / 2, 0, (z0 + z1) / 2));
+      S.box(0, -0.3, 0, L, 0.6, hw * 2, "#8b8780");
+      S.box(0, 5e-3, 0, L, 0.03, hw * 2 - 0.9, "#a25d56");
+      for (const s of [-1, 1]) {
+        for (const y of [0.55, 1.08]) S.box(0, y, s * (hw - 0.12), L, 0.06, 0.06, RAILING);
+        for (let i = 0; i <= 54; i++) S.box((i / 54 - 0.5) * (L - 0.2), 0.54, s * (hw - 0.12), 0.08, 1.08, 0.08, RAILING);
+      }
+      for (let a = -L / 2 + 4; a < L / 2 - 2; a += 4) S.round(a, -1.75, -hw - 0.35, 0.65, 2.9, "#7f7b74");
+      for (let i = 0; i < 9; i++) {
+        const a = (i - 4) * 13.6;
+        S.cyl(a, 2.8, -hw - 0.1, 0.07, 5.8, "#a9b1b6");
+        S.box(a, 5.65, -hw + 0.2, 0.16, 0.1, 0.8, "#a9b1b6");
+        S.box(a, 5.59, -hw + 0.3, 0.12, 0.04, 0.5, GLOW);
+      }
+      for (let a = -L / 2 + 10; a < L / 2 - 4; a += 13) S.box(a, -1.9, 0, 0.7, 3, hw * 1.7, QUAY);
+      setPM(null);
+      polySlab(isle, -3, -1.15, "#a89c8c");
+      polySlab(grow(isle, -2), -1.15, -0.75, "#8f8a80");
+    });
+  }
+  function describeLock() {
+    const block = (d) => {
+      S.box((d[0] + d[2]) / 2, -1.6, (d[1] + d[3]) / 2, d[2] - d[0], 3.2, d[3] - d[1], GRANITE);
+      flat(S, [d[0] + 0.9, d[1] + 0.9, d[2] - 0.9, d[3] - 0.9], 0.012, COBBLE);
+    };
+    const planks = (d) => {
+      S.box((d[0] + d[2]) / 2, -0.18, (d[1] + d[3]) / 2, d[2] - d[0], 0.36, d[3] - d[1], "#a59680");
+      for (let x = d[0] + 0.8; x < d[2]; x += 3) for (let z = d[1] + 0.5; z < d[3]; z += 3) S.cyl(x, -1.7, z, 0.17, 3, "#5d4a35");
+    };
+    const [dam, north, south, quay, bank, ...piers] = decks.filter((d) => d[1] >= 2080 && d[0] > 0);
+    at(62, 2120, () => {
+      block(dam);
+      block(quay);
+      piers.forEach(planks);
+      for (const g of [north, south]) {
+        planks(g);
+        const z = g === north ? g[1] + 0.3 : g[3] - 0.3;
+        S.box(62, -1.4, z, 10, 2.9, 0.5, "#cfd2cc");
+        for (let x = 57.7; x < 67; x += 1.45) S.box(x, -1.4, z + (g === north ? -0.3 : 0.3), 0.16, 2.8, 0.16, "#8d949a");
+        for (const s of [g[1] + 0.1, g[3] - 0.1]) railing(57.4, s, 66.6, s);
+      }
+      railing(50.2, 2114, 50.2, 2137.8);
+      railing(50.2, 2140.4, 50.2, 2159.6);
+      railing(56.8, 2141, 56.8, 2159.6);
+      for (let z = 2112; z < 2134; z += 3.4) for (const x of [57.15, 66.85]) S.geo(GEO.torus, mx(x, -0.8, z, 1.3, 1.3, 2, Math.PI / 2), "#1c1d20");
+      S.cyl(55.8, 0.55, 2101.4, 0.3, 0.5, "#5fa58f");
+      S.cyl(55.8, 0.95, 2101.4, 0.2, 0.4, "#cfe8dc");
+      S.cone(55.8, 1.3, 2101.4, 0.32, 0.3, "#5fa58f");
+      sailboat(61.5, 2121, 0, 9, "#f1eee6");
+    });
+    at(54, 2163, () => {
+      S.box((bank[0] + bank[2]) / 2, -1.6, (bank[1] + bank[3]) / 2, bank[2] - bank[0], 3.2, bank[3] - bank[1], QUAY);
+      flat(S, bank, 0.01, "#7f9a55");
+      mk(bank[0], 2162, bank[2], 2164, GRAVEL);
+    });
+    for (const z of [2104, 2106, 2108]) bollard(66, z);
+    for (const z of [2135.2, 2136.5, 2137.8]) bollard(66, z);
+    for (const z of [2161.4, 2163, 2164.6]) bollard(73.5, z);
+    for (let z = 2113; z < 2134; z += 6.5) {
+      bollard(56.1, z);
+      bollard(68, z + 2);
+    }
+    for (const z of [2111, 2128, 2147]) quayLamp(51.4, z, 1);
+    for (const z of [2097, 2117, 2131]) quayLamp(73.4, z, -1);
+  }
+  function lockHouse(x0, z0, x1, z1, h, top, extra) {
+    solid(x0, z0, x1, z1, top, OCHRE);
+    hip(x0, z0, x1, z1, h + 0.35, top, ROOF, 0.75);
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, w = x1 - x0, d = z1 - z0;
+    at(cx, cz, () => {
+      S.box(cx, h / 2, cz, w, h, d, OCHRE);
+      S.box(cx, 0.28, cz, w + 0.16, 0.56, d + 0.16, "#4a4c50");
+      S.box(cx, h, cz, w + 0.7, 0.36, d + 0.7, "#f4f2ec");
+      S.box(cx, h - 0.3, cz, w + 0.24, 0.3, d + 0.24, "#f4f2ec");
+      for (const x of [x0, x1]) for (const z of [z0, z1]) S.box(x, h / 2 + 0.25, z, 0.3, h - 0.5, 0.3, h > 5 ? "#f4f2ec" : OCHRE);
+      const wall = (ax, x, z, y, ww, hh, col, frame2, arch) => {
+        const box = (t, a, b, c) => S.box(x, y, z, ax ? a : t, b, ax ? t : a, c), disc2 = (t, r, c) => S.geo(GEO.cyl16, mx(x, y + hh / 2, z, r, t, r, ax ? Math.PI / 2 : 0, Math.PI / 2), c);
+        if (frame2) {
+          box(0.16, ww + 0.3, hh + 0.3, frame2);
+          if (arch) disc2(0.16, ww / 2 + 0.15, frame2);
+        }
+        box(0.26, ww, hh, col);
+        if (arch) disc2(0.26, ww / 2, col);
+        if (col === PANE) {
+          box(0.3, 0.08, hh, "#f4f2ec");
+          box(0.3, ww, 0.07, "#f4f2ec");
+        }
+      };
+      const dormer = (ax, x, y, z) => {
+        S.box(x, y, z, ax ? 1.5 : 2.6, 1.3, ax ? 2.6 : 1.5, "#f4f2ec");
+        S.box(x, y + 0.05, z, ax ? 0.9 : 2.7, 0.85, ax ? 2.7 : 0.9, PANE);
+        S.box(x, y + 0.72, z, ax ? 1.9 : 2.9, 0.16, ax ? 2.9 : 1.9, "#4a4c50");
+      };
+      extra(wall, dormer);
+    });
+  }
+  function describeLockHouses() {
+    lockHouse(79, 2112, 92, 2122, 3.8, 8.6, (wall, dormer) => {
+      for (const z of [2112, 2122]) {
+        wall(1, 85.5, z, 1.35, 2.2, 2.1, DGREEN, null, 1);
+        wall(1, 81.6, z, 1.9, 1.3, 1.3, PANE, "#f4f2ec", 1);
+        wall(1, 89.6, z, 1.3, 1, 2, DGREEN, "#f4f2ec", 1);
+      }
+      for (const x of [79, 92]) for (const z of [2114.8, 2119.2]) wall(0, x, z, 1.9, 1.1, 1.3, PANE, "#f4f2ec", 1);
+      dormer(1, 85.5, 5.7, 2120.2);
+      dormer(1, 85.5, 5.7, 2113.8);
+      dormer(0, 80.8, 5.7, 2117);
+    });
+    lockHouse(104, 2110, 115, 2129, 7.2, 12.2, (wall, dormer) => {
+      for (const x2 of [104, 115]) {
+        for (const z2 of [2112.4, 2115.8, 2119.5, 2123.2, 2126.6]) {
+          wall(0, x2, z2, 5.4, 1.2, 1.3, PANE, "#f4f2ec");
+          wall(0, x2, z2, 1.8, 1.1, 1.4, z2 === 2119.5 ? DGREEN : PANE, "#f4f2ec", 1);
+        }
+      }
+      for (const z2 of [2110, 2129]) for (const x2 of [106.8, 112.2]) {
+        wall(1, x2, z2, 5.4, 1.1, 1.3, PANE, "#f4f2ec");
+        wall(1, x2, z2, 1.8, 1.1, 1.4, PANE, "#f4f2ec", 1);
+      }
+      for (const z2 of [2115.8, 2123.2]) {
+        dormer(0, 106, 9, z2);
+        dormer(0, 113, 9, z2);
+      }
+      const x = 109.5, z = 2119.5;
+      S.cyl(x, 12.6, z, 1.5, 3.2, "#3c5a50");
+      S.cyl(x, 14.3, z, 1.75, 0.25, "#2f4a42");
+      S.cyl(x, 14.9, z, 1.35, 1, "#f4f2ec");
+      S.cyl(x, 14.9, z, 1.4, 0.6, PANE);
+      S.cyl(x, 15.5, z, 1.8, 0.22, "#2f4a42");
+      for (const [dx, dz] of [[-1.42, 0], [1.42, 0], [0, -1.42], [0, 1.42]]) S.geo(GEO.cyl16, mx(x + dx, 12.9, z + dz, 0.62, 0.14, 0.62, dx ? 0 : Math.PI / 2, Math.PI / 2), "#f1eee6");
+      S.ball(x, 16.1, z, 1.6, 1.15, 1.6, "#4f8f76");
+      S.cone(x, 17.5, z, 0.8, 1.9, "#4f8f76");
+      S.cyl(x, 19.3, z, 0.06, 2.4, "#33363b");
+      S.ball(x, 18.6, z, 0.22, 0.22, 0.22, "#e2b13c");
+      S.box(x, 20.2, z, 1.3, 0.3, 0.06, "#e2b13c");
+      S.box(x + 0.5, 20.4, z, 0.3, 0.5, 0.06, "#e2b13c");
+    });
+    addBox(94, 2117.5, 0.2, 13);
+    addBox(98, 2124, 8, 0.2);
+    at(97, 2120, () => {
+      for (let z = 2111; z < 2124; z += 0.3) PR.box(94, 0.55, z, 0.05, 1.1, 0.16, "#a8a294");
+      for (let x = 94; x < 102; x += 0.3) PR.box(x, 0.55, 2124, 0.16, 1.1, 0.05, "#a8a294");
+    });
+  }
+  var RIDGE = (x0, z0, x1, z1) => x1 - x0 > z1 - z0 ? [x0, (z0 + z1) / 2, x1, (z0 + z1) / 2] : [(x0 + x1) / 2, z0, (x0 + x1) / 2, z1];
+  function shed(x0, z0, x1, z1, h, col, roof, rise) {
+    solid(x0, z0, x1, z1, h + rise, col);
+    bld("blind", x0, z0, x1, z1, 0, h, col, { roof: false, fh: Math.max(3, h / 2) });
+    at((x0 + x1) / 2, (z0 + z1) / 2, () => prism(S, [x0 - 0.3, z0 - 0.3, x1 + 0.3, z1 + 0.3], h, RIDGE(x0, z0, x1, z1), h + rise, roof, 1, 1, 1));
+  }
+  function describeVedSlusen() {
+    setLayer(2);
+    R(75, 2092, 184, 2140, "#c9bda3");
+    R(116, 2112, 140, 2129, "#7f9a55");
+    line([[77, 2107.5], [186, 2107.5]], 4, "#a9a294");
+    setLayer(8);
+    R(184, 2088, 349, 2095, ROAD);
+    R(184, 2088, 191, 2137, ROAD);
+    R(76, 2130, 191, 2137, ROAD);
+    shed(78, 2094, 88, 2101, 3, "#e9e4d8", "#4a4c50", 1.6);
+    at(83, 2103, () => {
+      for (const x of [79.5, 83, 86.5]) {
+        PR.cyl(x, 0.38, 2103, 0.5, 0.76, "#8a5a35");
+        PR.cyl(x, 1.3, 2103, 0.04, 2.6, "#8d949a");
+        PR.cone(x, 2.6, 2103, 1.5, 0.5, pick(["#e9e7df", "#c8352b"]));
+      }
+    });
+    shed(92, 2094, 103, 2101, 3, FALU, "#2a2b2e", 1.8);
+    shed(108, 2093.5, 130, 2105, 6, "#c9ced0", "#aeb6ba", 2.4);
+    shed(133, 2095, 158, 2105, 4, "#8a8f8c", "#5d6166", 1.8);
+    shed(161, 2095, 176, 2104, 3.4, "#9a6a50", "#7a7f84", 1.2);
+    for (const [x, z, w, d] of [[143, 2113, 9, 6], [155, 2112, 7, 8], [165, 2112, 11, 6], [142, 2121, 8, 6], [153, 2122, 10, 5], [167, 2120, 7, 8], [195, 2099, 10, 7], [208, 2099, 8, 9], [219, 2100, 12, 7], [195, 2110, 8, 10], [206, 2112, 11, 7], [220, 2111, 9, 9], [196, 2124, 12, 7], [211, 2123, 8, 8], [222, 2124, 10, 6]])
+      shed(x, z, x + w, z + d, 2.6 + (x + z) % 3 * 0.4, pick(["#8a5a45", "#7a7f84", "#a5634a", "#6d6f73", "#5a4a3e", "#b9b4a8"]), pick(["#8a4f3c", "#a5634a", "#6d7378", "#4a4c50"]), 1);
+    for (let x = 119; x < 140; x += 3.2) parked(x, 2126.6, 0, pick(["#2a2b2f", "#e2e1dc", "#7a8086", "#2f5f9e"]));
+    bikeRow(96, 2126, 8, true);
+    lockHouse(266, 2112, 278, 2124, 4.2, 9.2, (wall) => {
+      for (const z of [2112, 2124]) for (const x of [268.6, 272, 275.4]) wall(1, x, z, 1.9, 1.1, 1.5, PANE, "#f4f2ec");
+      for (const x of [266, 278]) for (const z of [2115, 2121]) wall(0, x, z, 1.9, 1.1, 1.5, PANE, "#f4f2ec");
+    });
+    setLayer(2);
+    line([[250, 2095], [256, 2118], [266, 2120]], 2.6, GRAVEL);
+    at(140, 2150, () => {
+      for (let i = 0; i < 7; i++) {
+        houseboat(88 + i * 17.5, 2143.2, Math.PI / 2, 14.5, pick(WALLS), pick(TINROOFS));
+        (i % 3 === 1 ? oldShip : houseboat)(94 + i * 17, 2156.6, -Math.PI / 2, i % 3 === 1 ? 16 : 14, pick(i % 3 === 1 ? ["#2a2b2e", "#1f3a5a", "#7a2f2a"] : WALLS), pick(TINROOFS));
+      }
+      for (let i = 0; i < 7; i++) S.box(88 + i * 17.5, -0.1, 2140.6, 1, 0.1, 2.4, WOOD);
+    });
+  }
+  function describeStiboerne() {
+    const steps = [[98, 2006], [122, 2024], [146, 2044], [170, 2064]], hut = (x, z, w, d) => shed(x, z, x + w, z + d, 2.5, pick([FALU, "#2a2b2e", "#5a4a3e", "#3f6f8a", "#8a6c45", "#6d6f73", "#e9e4d8"]), pick(["#4a4c50", "#2a2b2e", "#8a4f3c", "#7a7f84"]), 1.1);
+    steps.forEach(([x, z0], i) => {
+      const z1 = i < 3 ? steps[i + 1][1] : 2090, back = i ? steps[i - 1][0] : 78;
+      for (let z = z0 + 1.5; z < z1 - 7; z += 6.2) hut(x + 1, z, 4.6, 5);
+      if (i) for (let a = back + 8; a < x - 5; a += 6.4) hut(a, z0 - 5.6, 5.4, 4.4);
+      at(x, z0 + 5, () => {
+        for (let z = z0 + 3; z < z1; z += 3.8) (rnd() < 0.4 ? sailboat : motorboat)(x - 5, z, -Math.PI / 2, 6 + rnd() * 2.4, pick(HULLS));
+        for (let a = back + 3; a < x - 9; a += 3.8) motorboat(a, z0 + 4.6, Math.PI, 5.6 + rnd() * 1.6, pick(HULLS));
+        S.box(x - 5, -0.12, z1 - 0.8, 10, 0.14, 1.4, WOOD);
+      });
+    });
+    at(125, 2086, () => {
+      for (const x of [84, 101, 118]) houseboat(x, 2087.5, Math.PI / 2, 13, pick(WALLS), pick(TINROOFS));
+      for (let x = 131; x < 168; x += 4) motorboat(x, 2087.4, 0, 6 + rnd() * 2, pick(HULLS));
+    });
+  }
+  function describePumpingStation() {
+    setLayer(2);
+    R(200, 1964, 272, 2084, "#8fae5a");
+    line([[207, 2090], [207, 1976], [213, 1965.5], [262, 1965.5], [267, 1974], [267, 2068], [258, 2084], [238, 2090]], 5, "#7b7d80");
+    R(210, 1990, 240, 2008, "#bdb8ac");
+    const at0 = (style, r, h, col, o) => {
+      solid(...r, h, col);
+      bld(style, ...r, 0, h, col, o);
+    };
+    at0("modern", [212, 1968, 234, 1990], 9, "#aab4ba", { roof: "#7f8b92", fh: 4.5 });
+    at0("classic", [222, 2008, 230, 2018], 5, "#f1eee6", { roof: "#6d7378" });
+    at0("modern", [226, 2022, 244, 2060], 8, "#eceae4", { roof: "#5d6166", fh: 4 });
+    for (const x of [244, 256]) {
+      addCircle(x, 2e3, 5.2);
+      addBox(x, 2e3, 7, 7);
+      at(x, 2e3, () => {
+        S.round(x, 9, 2e3, 5, 18, "#c2bdb1");
+        S.round(x, 18.2, 2e3, 5.3, 0.5, "#a8a398");
+        S.round(x, 18.5, 2e3, 4.3, 0.2, "#7f7b73");
+      });
+    }
+    at(250, 2e3, () => S.box(250, 17.4, 2e3, 4, 1.4, 1.6, "#8d949a"));
+    solid(212, 2024, 224, 2058, 1, "#5f8494");
+    at(218, 2041, () => {
+      S.box(218, 0.5, 2041, 12, 1, 34, "#b3b0a8");
+      flat(S, [212.7, 2024.7, 223.3, 2057.3], 1.02, "#3c5a66");
+    });
+    const solar = (x0, z0, x1, z1) => {
+      addBox((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0);
+      at((x0 + x1) / 2, (z0 + z1) / 2, () => {
+        S.quad([[x0, 0.5, z1], [x1, 0.5, z1], [x1, 1.9, z0], [x0, 1.9, z0]], "#2b4a7a", null, [x0, 0, z0]);
+        S.quad([[x0, 0.45, z1], [x1, 0.45, z1], [x1, 1.85, z0], [x0, 1.85, z0]], "#5d6166", null, [x0, 5, z1]);
+        for (let x = x0 + 0.5; x < x1; x += 4) S.box(x, 0.9, z0 + 0.3, 0.1, 1.8, 0.1, "#8d949a");
+      });
+    };
+    for (const z of [2012, 2019, 2026, 2033, 2040]) solar(250, z, 263, z + 3);
+    for (const z of [2065, 2071, 2077]) solar(213, z, 247, z + 3.2);
+    for (let z = 2064; z < 2080; z += 7) tree(253, z, 0.7);
+  }
+  function describeSluselobet() {
+    describeHavneringen();
+    describeLock();
+    describeLockHouses();
+    describeVedSlusen();
+    describeStiboerne();
+    describePumpingStation();
+    setLayer(2);
+    line([[82, 1950], [82, 2e3], [106, 2002], [130, 2021], [154, 2041], [177, 2061], [181, 2104]], 3, GRAVEL);
+    line([[166, 1950], [167, 1976], [177, 2061]], 3, GRAVEL);
+    for (let i = 0; i < 260; i++) {
+      const [x0, z0, x1, z1] = pick([[90, 1951, 160, 1951], [175, 1951, 284, 1951], [285, 1962, 285, 2073], [285, 2073, 344, 2073], [272.6, 1964, 272.6, 2084], [284, 2085, 344, 2085], [285, 2111, 285, 2157], [286, 2111, 338, 2111], [286, 2157, 338, 2157], [339, 2112, 339, 2157]]);
+      const t = rnd(), x = x0 + (x1 - x0) * t + rnd() * 0.8, z = z0 + (z1 - z0) * t + rnd() * 0.8, h = 1.4 + rnd() * 1.2;
+      at(x, z, () => {
+        for (let k = 0; k < 3; k++) S.cone(x + (k - 1) * 0.35, h / 2, z + k % 2 * 0.3, 0.16, h, k === 1 ? "#b9a865" : "#8f9a55");
+      });
+    }
+    for (const [x, z] of [[110, 1978], [128, 1986], [142, 2006], [150, 1978], [138, 1968], [152, 2022], [92, 1972], [190, 2010], [192, 2040], [189, 2068]]) tree(x, z);
+    const paths = (x, z) => !(x < 100 && z < 2006) && !(x < 192 && z > 1996) && !(x > 180 && x < 270 && z > 1964 && z < 2086) && !(z > 2084 && z < 2099) && !(x > 192 && x < 236 && z < 2134) && Math.abs(x - 166) > 4;
+    scatter(70, 88, 1952, 342, 2164, paths);
+    scatter(30, 192, 1952, 342, 2164, paths, 1);
+  }
+
+  // src/world/districts/teglholmen.js
+  var BRICK = ["#6b4438", "#7a4c3e", "#5f4038", "#704a3a"];
+  var DARK = ["#4a4744", "#565250", "#5a4a44"];
+  var PALE = ["#e3e1da", "#d9d7cf", "#eceae4"];
+  var green = (x0, z0, x1, z1) => {
+    setLayer(2);
+    R(x0, z0, x1, z1, GRASS);
+    line([[x0 + 2, (z0 + z1) / 2], [x1 - 2, (z0 + z1) / 2]], 2.2, GRAVEL);
+    for (const k of [0.2, 0.5, 0.8]) for (const s of [0.22, 0.78]) tree(x0 + (x1 - x0) * k, z0 + (z1 - z0) * s, 0.7);
+  };
+  var carPark = (x0, z0, cols, rows, dx) => {
+    setLayer(2);
+    R(x0 - 3, z0 - 1.4, x0 + (cols - 1) * dx + 3, z0 + rows * 2.8 + 0.4, "#6a6c70");
+    for (let c = 0; c < cols; c++) for (let r = 0; r <= rows; r++) {
+      const x = x0 + c * dx, z = z0 + r * 2.8;
+      at(x, z, () => mk(x - 2.4, z - 1.46, x + 2.4, z - 1.34));
+      if (r < rows && rnd() < 0.55) parked(x, z, Math.PI / 2, pick(CARS));
+    }
+  };
+  function describeNorth() {
+    solid(-104, 1690, -88, 1806, 24, "#e6e6e2");
+    addCircle(-97, 1690, 12);
+    building("modern", -128, 1684, -104, 1698, 17, "#dfe2e2", { roof: "#7f858a" });
+    at(-96, 1750, () => {
+      bldNow("modern", -104, 1690, -88, 1806, 0, 24, "#eceeec", { roof: "#8d949a", fh: 3.4 });
+      bldNow("glass", -102, 1700, -90, 1796, 24, 27, "#b9cbd4", { roof: "#6d7378" });
+      const head = Array.from({ length: 16 }, (_, i) => [-97 + Math.cos(i / 8 * Math.PI) * 12, 1690 + Math.sin(i / 8 * Math.PI) * 12]);
+      polyWalls(T.modern, head, 0, head, 27, "#eceeec", 3, 2);
+      polyFlat(head, 27, "#8d949a");
+      for (let z = 1712; z < 1800; z += 14) S.box(-87.8, 12, z, 0.5, 24, 0.7, "#b9bec0");
+      S.box(-96, 28.4, 1690, 1.2, 3, 1.2, "#8d949a");
+      sign("EVERLLENCE", 18, 2.4, "#1f3a5a", "#ffffff", -87.4, 21.6, 1794, Math.PI / 2);
+      [["#2a2b2e", 24], ["#7a2f2a", 20], ["#1f3a5a", 27], ["#2a2b2e", 18], ["#3f5a4a", 23], ["#e9e4d8", 19]].reduce((z, [c, l]) => {
+        oldShip(-71, z + l / 2, 0, l, c);
+        return z + l + 3;
+      }, 1684);
+    });
+    building("blind", -106, 1816, -89, 1840, 7, "#e9eaea", { roof: "#c5cace", fh: 7 });
+    carPark(-146, 1708, 3, 46, 15);
+    for (const z of [1676, 1734, 1792]) {
+      courtyard(-207, z, -156, z + 51, 12, { modern: 1, mpal: DARK, h: 19, slice: 20 }, ["s", -186, -178]);
+      green(-195, z + 12, -168, z + 39);
+    }
+    building("modern", -246, 1686, -228, 1740, 13, "#e6e6e2", { roof: "#7f858a" });
+    building("modern", -246, 1756, -228, 1836, 10, "#d9dcdc", { roof: "#a8adb0" });
+    building("blind", -400, 1690, -280, 1788, 14, "#b9bdbf", { roof: "#6d7378", fh: 7, bay: 8 });
+    at(-340, 1739, () => {
+      for (let x = -392; x < -290; x += 12) for (let z = 1698; z < 1780; z += 10) S.box(x + 4, 14.5, z, 10, 0.2, 6.4, "#2b3f63");
+      S.box(-290, 17, 1770, 18, 6, 30, "#e6e6e2");
+    });
+    building("blind", -400, 1800, -330, 1842, 11, "#eceeee", { roof: "#c5cace", fh: 5.5, bay: 6 });
+    building("modern", -318, 1800, -286, 1840, 9, "#d9d7cf", { roof: "#7f858a" });
+    addCircle(-324, 1822, 1.4);
+    at(-324, 1822, () => {
+      S.cone(-324, 32, 1822, 1.3, 64, "#f1f1ec");
+      S.cyl(-324, 40, 1822, 0.9, 0.5, "#c8352b");
+      S.cyl(-324, 56, 1822, 0.7, 0.5, "#c8352b");
+    });
+    carPark(-276, 1694, 1, 30, 1);
+  }
+  function describeHarborSide() {
+    const brick = { modern: 1, mpal: BRICK, h: 17.5, slice: 17 };
+    courtyard(-150, 1868, -88, 1909, 12, brick, ["s", -124, -116]);
+    green(-138, 1880, -100, 1897);
+    courtyard(-150, 1915, -88, 1955, 12, brick, ["n", -124, -116]);
+    green(-138, 1927, -100, 1943);
+    courtyard(-150, 1975, -88, 2034, 12, brick, ["n", -124, -116]);
+    green(-138, 1987, -100, 2022);
+    for (const [x0, z0, x1, z1] of decks.filter((d) => d[0] === -75 && d[1] > 1860 && d[1] < 2040)) {
+      const c = pick(["#2b2c2f", "#33312f", "#26282b"]), b = [x0 + 2.5, z0 + 0.6, x1 - 1.2, z0 + 8.6];
+      solid(...b, 11, c);
+      at((x0 + x1) / 2, (z0 + z1) / 2, () => {
+        S.box((x0 + x1) / 2, -0.2, (z0 + z1) / 2, x1 - x0, 0.4, z1 - z0, WOOD);
+        for (let x = x0 + 2; x < x1; x += 6) for (const z of [z0 + 0.8, z1 - 0.8]) S.cyl(x, -1.8, z, 0.22, 3, "#3a3a3c");
+        bldNow("modern", ...b, 0, 8.4, c, { roof: false, fh: 2.8, bay: 2.4 });
+        const n = 4, w = (b[2] - b[0]) / n;
+        for (let i = 0; i < n; i++) {
+          const a = b[0] + i * w;
+          prism(S, [a, b[1], a + w, b[3]], 8.4, [a + w * 0.3, b[1], a + w * 0.3, b[3]], 11, i % 2 ? "#3a3b3e" : "#323336", 1, 1, 1);
+          S.box(a + w / 2, 5.6, b[3] + 0.5, w * 0.7, 0.15, 1, "#8d949a");
+        }
+      });
+    }
+  }
+  function describeMiddle() {
+    for (const r of [[-244, 1884, -224, 1946], [-224, 1924, -178, 1946]]) solid(...r, 13, "#bcd6c6");
+    at(-220, 1920, () => {
+      for (let k = 0; k < 3; k++) {
+        bldNow("glass", -244, 1884 + k * 6, -224, 1946, k * 4.2, k * 4.2 + 4.2, "#bfe0cc", { roof: "#86a860", fh: 4.2 });
+        bldNow("glass", -224, 1924, -178 - k * 9, 1946, k * 4.2, k * 4.2 + 4.2, "#bfe0cc", { roof: "#86a860", fh: 4.2 });
+      }
+      sign("SKOLEN I SYDHAVNEN", 16, 1.6, "#3f7f5a", "#ffffff", -234, 3.4, 1883.6, Math.PI);
+    });
+    setLayer(2);
+    R(-222, 1868, -170, 1922, GRASS);
+    line([[-222, 1872], [-200, 1900], [-172, 1911]], 3, GRAVEL);
+    for (const [x, z] of [[-214, 1912], [-206, 1876], [-196, 1888], [-186, 1874], [-180, 1896], [-190, 1914], [-176, 1884]]) tree(x, z);
+    bikeRow(-240, 1874, 16, true);
+    bench(-196, 1904, 0);
+    courtyard(-244, 1976, -174, 2034, 12, { modern: 1, mpal: PALE, h: 17 }, ["n", -214, -206]);
+    green(-232, 1988, -186, 2022);
+  }
+  function describeWest() {
+    setLayer(2);
+    R(-420, 1868, -268, 1886, GRASS);
+    for (let x = -412; x < -270; x += 11) tree(x, 1873 + (x * 7 & 7), 0.9);
+    for (const [x0, x1, h] of [[-296, -270, 13], [-327, -308, 11]]) {
+      solid(x0, 1890, x1, 1946, h + 6, "#8d9499");
+      at((x0 + x1) / 2, 1918, () => {
+        const cx = (x0 + x1) / 2;
+        bldNow("glass", x0, 1890, x1, 1946, 0, h, "#8fa0a8", { roof: false });
+        prism(S, [x0 - 0.4, 1889.6, x1 + 0.4, 1946.4], h, [cx, 1889.6, cx, 1946.4], h + 6.5, "#565b60", 1, 1, 1);
+        for (let z = 1895; z < 1944; z += 8) for (const s of [-1, 1]) S.box(cx + s * (x1 - x0) * 0.25, h + 3.6, z, 3, 1.6, 3.4, "#25303a");
+      });
+    }
+    courtyard(-394, 1890, -342, 1946, 12, { modern: 1, mpal: ["#d9d2c2", "#c9b8a0", "#cfd4d6"], h: 21 }, ["s", -380, -356]);
+    green(-382, 1902, -354, 1944);
+    building("modern", -420, 1890, -406, 1946, 19, "#d9d7cf", { roof: "#6d7378" });
+    building("glass", -300, 1952, -285, 2034, 15, "#3a4650", { roof: "#2a3238" });
+    building("glass", -285, 2016, -267, 2034, 11, "#3a4650", { roof: "#2a3238" });
+    carPark(-275, 1956, 1, 19, 1);
+    for (const x of [-326, -352]) {
+      building("modern", x, 1964, x + 14, 2030, 19.2, "#f1efe9", { roof: "#8d949a" });
+      at(x + 7, 1997, () => {
+        for (let z = 1968; z < 2028; z += 6) for (let y = 4; y < 18; y += 3.2) S.box(x + 14.6, y, z, 1.4, 0.9, 3, "#e6e4dc");
+      });
+    }
+    building("modern", -352, 1950, -314, 1960, 16, "#d9d7cf", { roof: "#7f858a" });
+    building("classic", -378, 1952, -362, 1966, 22.4, "#a5503a", { roof: "#5a5450" });
+    for (const z of [1976, 2010]) building("modern", -380, z, -364, z + 17, 19.2, "#d9d2c2", { roof: "#7f858a" });
+    building("glass", -418, 1952, -390, 2032, 17, "#a9b8c0", { roof: "#6d7378", fh: 3.4 });
+    at(-389, 1960, () => sign("TV 2", 5, 2.4, "#c8202b", "#ffffff", -389.8, 14, 1960, Math.PI / 2));
+    setLayer(2);
+    R(-338, 1962, -326, 2032, GRASS);
+    for (let z = 1970; z < 2030; z += 12) tree(-332, z, 0.7);
+  }
+  function describeTeglholmen() {
+    reserve(-426, 1670, -75, 2040);
+    setLayer(2);
+    R(-88, 1670, -75, 2040, WALK);
+    describeNorth();
+    describeHarborSide();
+    describeMiddle();
+    describeWest();
+    for (let z = 1880; z < 2030; z += 24) bench(-85.6, z, Math.PI / 2);
+  }
+
   // src/world/greenery.js
   function plantGreenery() {
     scatter(80, 89, 24, 121, 612, (x, z) => Math.abs(x - 104) > 2.2 && !(z > 270 && z < 306));
@@ -2910,7 +3967,7 @@ kbd {
     for (let x = -932; x < -826; x += 12) tree(x, -147, 0.8);
     for (let z = 30; z < 612; z += 15) if (!inRoad(122.4, z, -2) && Math.abs(z % 80 - 10) > 7) tree(122.4, z, 0.75);
     for (let z = -548; z < -300; z += 14) tree(-563.5, z, 0.75);
-    for (let z = 40; z < 1150; z += 26) if (z < 150 || z > 250) bench(86, z, -Math.PI / 2);
+    for (let z = 40; z < 1150; z += 26) if ((z < 150 || z > 250) && z !== 1080) bench(86, z, -Math.PI / 2);
     for (let z = -250; z < -224; z += 12) bench(-80.5, z, Math.PI / 2);
     for (const z of [20, 150, 200, 268, -420, -520, -600]) bench(-78.5, z, Math.PI / 2);
     bench(-110, -128, 0);
@@ -2985,14 +4042,18 @@ kbd {
         const t = i * Math.PI / 16;
         pts.push([RAIL.cx + r * Math.sin(t), RAIL.cz - r * Math.cos(t)]);
       }
-      pts.push([x, GZ1]);
+      pts.push([x, ORESUND.tracks.includes(x) ? ORESUND.z : GZ1]);
       line(pts, 1.5, "#4a443d");
     }
+    const run = (u0, u1, o) => Array.from({ length: 41 }, (_, i) => oresundPt(u0 + (u1 - u0) * i / 40, o));
+    line(run(oresundU(ORESUND.bridge[1] + 7), 1100), 11, "#7b756c");
+    for (const o of [-2.5, 2.5]) for (const [u0, u1] of [[0, 45], [oresundU(ORESUND.mouth), oresundU(ORESUND.bridge[0])], [oresundU(ORESUND.bridge[1] + 7), 1100]]) line(run(u0, u1, o), 1.5, "#4a443d");
     R(-525, 850, -519, 1e3, "#a9a59b");
     R(-509, 850, -503, 1e3, "#a9a59b");
     setLayer(9);
     for (const s of spans) R(s[0], s[1], s[2], s[3], s[2] - s[0] < 10 ? WOOD : PLAZA);
-    for (const d of decks) R(d[0], d[1], d[2], d[3], d[1] > 1e3 ? "#8d949a" : WOOD);
+    for (const d of decks) R(d[0], d[1], d[2], d[3], d[0] > 0 && d[1] > 2080 ? GRANITE : d[1] > 1e3 ? "#8d949a" : WOOD);
+    line([[havneringen[0], havneringen[1]], [havneringen[2], havneringen[3]]], havneringen[4] * 2, "#a8685f");
   }
   function bridgeRoadsOverWater() {
     for (const r of roads) for (let i = 1; i < waters.length; i++) {
@@ -3008,19 +4069,19 @@ kbd {
     const wet = (x, z) => waters.some((w) => inR(w, x, z));
     const wall = (x, z, w, d) => at(x, z, () => S.box(x, -1.5, z, w, 3, d, QUAY));
     const bank = (v, c) => at(v[0][0], v[0][2], () => S.quad(v, c || "#6f7f4a", null, [v[0][0], -30, v[0][2]]));
-    for (const w of waters) if (w[4] === 1 || w[4] === 2) {
-      const st = w[4] === 2 ? "#a7a398" : 0, sa = w[4] === 2 ? "#e3d5a6" : 0;
+    for (const w of waters) if (w[4] && w[4] !== 3) {
+      const st = w[4] === 2 ? "#a7a398" : 0, sa = w[4] === 2 ? "#e3d5a6" : 0, run = w[4] === 4 ? 2 : 5;
       for (let i = 0; i < Z2.length - 1; i++) {
         const a = Z2[i], b = Z2[i + 1], m = (a + b) / 2;
         if (a < w[1] || b > w[3]) continue;
-        if (!wet(w[0] - 0.5, m)) bank([[w[0], 0, a], [w[0], 0, b], [w[0] + 5, -2, b], [w[0] + 5, -2, a]], st);
-        if (!wet(w[2] + 0.5, m)) bank([[w[2], 0, a], [w[2], 0, b], [w[2] - 5, -2, b], [w[2] - 5, -2, a]], st);
+        if (!wet(w[0] - 0.5, m)) bank([[w[0], 0, a], [w[0], 0, b], [w[0] + run, -2, b], [w[0] + run, -2, a]], st);
+        if (!wet(w[2] + 0.5, m)) bank([[w[2], 0, a], [w[2], 0, b], [w[2] - run, -2, b], [w[2] - run, -2, a]], st);
       }
       for (let i = 0; i < X2.length - 1; i++) {
         const a = X2[i], b = X2[i + 1], m = (a + b) / 2;
         if (a < w[0] || b > w[2]) continue;
-        if (!wet(m, w[1] - 0.5)) bank([[a, 0, w[1]], [b, 0, w[1]], [b, -2, w[1] + 5], [a, -2, w[1] + 5]], sa);
-        if (!wet(m, w[3] + 0.5)) bank([[a, 0, w[3]], [b, 0, w[3]], [b, -2, w[3] - 5], [a, -2, w[3] - 5]], st);
+        if (!wet(m, w[1] - 0.5)) bank([[a, 0, w[1]], [b, 0, w[1]], [b, -2, w[1] + run], [a, -2, w[1] + run]], sa);
+        if (!wet(m, w[3] + 0.5)) bank([[a, 0, w[3]], [b, 0, w[3]], [b, -2, w[3] - run], [a, -2, w[3] - run]], st);
       }
     }
     for (const w of waters) if (!w[4]) {
@@ -3212,6 +4273,11 @@ kbd {
     describeNokken();
     describeAcrossTheWater();
     describeRailway();
+    describeOresundLine();
+    describeTeglholmen();
+    describeSluseholmen();
+    describeSluselobet();
+    describeBryggebroen();
     fillCityBlocks();
     plantGreenery();
     dressRoads();
@@ -3315,7 +4381,7 @@ kbd {
   var camT = new THREE.Vector3(P.x, 1.5, P.z);
   var tmpV = new THREE.Vector3();
   var dirV = new THREE.Vector3();
-  function turn(dx, dy) {
+  function turn2(dx, dy) {
     cam.yaw -= dx * 28e-4;
     cam.pitch = clamp(cam.pitch + dy * 24e-4, -0.12, 1.25);
     game.lastLook = game.time;
@@ -3495,9 +4561,15 @@ kbd {
     ["Havnevigen", 145, 1410, 310, 1462],
     ["Bryggeblomsten, Artillerivej 160", 310, 1456, 345, 1497],
     ["Haveforeninger", 254, 1513, 345, 1660],
-    ["Fisketorvet", -250, 1e3, -150, 1120],
+    ["Fisketorvet", -340, 992, -262, 1214],
+    ["Copenhagen Island", -247, 992, -153, 1062],
+    ["Aller", -127, 940, -86, 1058],
+    ["Havneholmen", -250, 1062, -75, 1290],
+    ["Gemini Residence", 87, 1060, 122, 1124],
+    ["Wennbergsiloen", 87, 926, 122, 982],
     ["H.C. Ørstedsværket", -414, 1380, -270, 1530],
     ["Enghave Brygge", -424, 1300, -75, 1640],
+    ["Metropolis", -114, 2070, -75, 2108],
     ["Teglholmen", -424, 1670, -75, 2040],
     ["Sluseholmen", -424, 2070, -75, 2167],
     ["DR Byen", 716, 960, 1e3, 1200],
@@ -3505,6 +4577,9 @@ kbd {
     ["Fælledby", 596, 2040, 700, 2166],
     ["Nokken", 85, 1660, 180, 1820],
     ["Haveforeninger", 180, 1660, 345, 1820],
+    ["Sjællandsbroens Pumpestation", 200, 1962, 274, 2084],
+    ["Stiboerne", 75, 2003, 186, 2092],
+    ["Ved Slusen", 75, 2086, 345, 2167],
     ["Amager Fælled", 85, 1820, 345, 2167],
     ["Rådhuspladsen", -940, -150, -820, -12],
     ["Københavns Rådhus", -817, -110, -688, -21],
@@ -3547,7 +4622,8 @@ kbd {
     ["Havnevigen", 228, 1437],
     ["Teglholmen", -250, 1855],
     ["Sjællandsbroen", 0, 2180],
-    ["Fisketorvet", -200, 1060],
+    ["Amagerbroen", 0, 2300],
+    ["Fisketorvet", -300, 1110],
     ["Hovedbanegården", -720, 365],
     ["Dybbølsbro St.", -490, 930],
     ["IKEA", -345, 846],
@@ -3569,6 +4645,16 @@ kbd {
     ["Bryggeblomsten", 327, 1476, 1],
     ["Enghave Brygge", -250, 1470, 1],
     ["Sluseholmen", -250, 2118, 1],
+    ["Metropolis", -99, 2089, 1],
+    ["Gemini Residence", 104, 1092, 1],
+    ["Aller", -104, 1010, 1],
+    ["Havneholmen", -106, 1215, 1],
+    ["Cykelslangen", -205, 1040, 1],
+    ["Havneringen", -10, 2116, 1],
+    ["Slusen", 54, 2130, 1],
+    ["Ved Slusen", 200, 2114, 1],
+    ["Pumpestationen", 236, 2020, 1],
+    ["Everllence", -96, 1744, 1],
     ["Bella Sky", 782, 2252, 1],
     ["Fælledby", 648, 2103, 1],
     ["Vor Frelsers Kirke", 460, -842, 1],
@@ -3586,6 +4672,7 @@ kbd {
   // src/game/area-name.js
   function areaName(x, z, lvl) {
     if (lvl) return bridges[lvl - 1].name;
+    if (Math.abs(x) < HB && z > 1700) return onHavneringen(x, z) ? "Havneringen" : x < 0 ? "Teglholmen" : z > 2080 ? "Slusen" : "Nokken";
     if (Math.abs(x) < HB) return Math.abs(z - 1080) < 5 ? "Bryggebroen" : Math.abs(z - lilleZ(x)) < 4 ? "Lille Langebro" : x < 0 ? "Kalvebod Bølge" : "Havnebadet Islands Brygge";
     for (const r of roads) if (r.name && inR(r, x, z)) return r.name;
     if (x > 141 && x < 348 && Math.abs(z - zd(x)) < 9.3) return "Drechselsgade";
@@ -3628,12 +4715,37 @@ kbd {
       for (let x = -75; x <= 75; x += 5) m[x === -75 ? "moveTo" : "lineTo"](x, lilleZ(x));
       m.stroke();
     }
+    const [rx0, rx1] = ORESUND.bridge, rz = ORESUND.z + ORESUND.r;
+    if (hit(rx0, rz - 5.5, rx1 + 8, rz + 5.5)) {
+      m.fillStyle = "#7a4a34";
+      m.fillRect(rx0, rz - 5.5, rx1 - rx0 + 8, 11);
+      m.fillStyle = "#2f2622";
+      for (const o of [-2.5, 2.5]) m.fillRect(rx0, rz + o - 0.75, rx1 - rx0 + 8, 1.5);
+    }
     for (const f of foot) if (hit(f.x0, f.z0, f.x1, f.z1)) {
       m.fillStyle = f.c;
       m.fillRect(f.x0, f.z0, f.x1 - f.x0, f.z1 - f.z0);
       m.strokeStyle = "rgba(0,0,0,.4)";
       m.lineWidth = 0.8;
       m.strokeRect(f.x0, f.z0, f.x1 - f.x0, f.z1 - f.z0);
+    }
+    for (const o of overhead) {
+      const xs = o.pts.map((p) => p[0]), zs = o.pts.map((p) => p[1]), m0 = o.w || 0;
+      if (!hit(Math.min(...xs) - m0, Math.min(...zs) - m0, Math.max(...xs) + m0, Math.max(...zs) + m0)) continue;
+      m.beginPath();
+      o.pts.forEach((p, i) => m[i ? "lineTo" : "moveTo"](p[0], p[1]));
+      if (o.w) {
+        m.strokeStyle = o.c;
+        m.lineWidth = o.w;
+        m.stroke();
+      } else {
+        m.closePath();
+        m.fillStyle = o.c;
+        m.fill();
+        m.strokeStyle = "rgba(0,0,0,.4)";
+        m.lineWidth = 0.8;
+        m.stroke();
+      }
     }
   }
   function miniOf(t) {
@@ -3982,7 +5094,7 @@ kbd {
     game.dragging = false;
   });
   addEventListener("mousemove", (e) => {
-    if (game.started && (document.pointerLockElement === canvas || game.dragging)) turn(e.movementX || 0, e.movementY || 0);
+    if (game.started && (document.pointerLockElement === canvas || game.dragging)) turn2(e.movementX || 0, e.movementY || 0);
   });
   canvas.addEventListener("click", lock);
   canvas.addEventListener("wheel", (e) => {
@@ -4025,7 +5137,7 @@ kbd {
         joy.x = clamp((t.clientX - joy.sx) / 48, -1, 1);
         joy.y = clamp((t.clientY - joy.sy) / 48, -1, 1);
       } else if (t.identifier === look.id) {
-        turn((t.clientX - look.x) * 1.8, (t.clientY - look.y) * 1.8);
+        turn2((t.clientX - look.x) * 1.8, (t.clientY - look.y) * 1.8);
         look.x = t.clientX;
         look.y = t.clientY;
       }
@@ -4176,6 +5288,15 @@ kbd {
     add(4.8, 0.2, 14, 15909424, 1.15, -1);
     add(5.2, 0.5, 20, 2303531, -1.9);
   }
+  var Z0 = -1150;
+  var Z1 = 2050;
+  var TURN = 40;
+  var LEG = Z1 - Z0 + TURN;
+  function moveBus(t) {
+    const p = (t * 5 + 300) % (2 * LEG), back = p >= LEG, q = back ? p - LEG : p, run = Math.min(q, Z1 - Z0);
+    bus.position.set(6, WATER_Y + 1.9 + Math.sin(t * 1.3) * 0.05, back ? Z1 - run : Z0 + run);
+    bus.rotation.y = ((back ? 1 : 0) + Math.max(0, q - (Z1 - Z0)) / TURN) * Math.PI;
+  }
 
   // src/actors/metro-train.js
   var train = new THREE.Group();
@@ -4221,28 +5342,30 @@ kbd {
       const c = i ? new THREE.Mesh(proto.geometry, matSolid) : proto;
       c.castShadow = true;
       c.visible = false;
+      c.rotation.order = "YXZ";
       scene.add(c);
       cars.push(c);
     }
-    const pre = 80 + Math.PI * (x - RAIL.cx) / 2, len = pre + (GZ1 - RAIL.cz) + n * 21 + 40;
-    trains.push({ x, dir, n, v, cars, len, phase, stop: stopZ ? dir > 0 ? pre + stopZ - RAIL.cz + 30 : len - (pre + stopZ - RAIL.cz) : 0 });
+    const pre = 80 + Math.PI * (x - RAIL.cx) / 2, end = railLen(x), len = end + n * 21 + 40;
+    trains.push({ x, dir, n, v, cars, end, len, phase, stop: stopZ ? dir > 0 ? pre + stopZ - RAIL.cz + 30 : len - (pre + stopZ - RAIL.cz) : 0 });
   }
   mkTrain(-517, 1, 4, 16, "#b8171f", 1e3, 0);
   mkTrain(-511, -1, 4, 16, "#b8171f", 856, 700);
   mkTrain(-527, 1, 4, 15, "#b8171f", 1e3, 1500);
   mkTrain(-487, 1, 5, 24, "#d9dde0", 0, 400);
-  mkTrain(-478, -1, 5, 24, "#3b4a63", 0, 1700);
+  mkTrain(-464, 1, 5, 24, "#3b4a63", 0, 1900);
+  mkTrain(-459, -1, 5, 24, "#3b4a63", 0, 3240);
   function moveTrains() {
     for (const t of trains) {
       const dwell = t.stop ? 9 * t.v : 0, u = (game.time * t.v + t.phase) % (t.len + dwell + 260);
       const p = !t.stop || u < t.stop ? u : u < t.stop + dwell ? t.stop : u - dwell, head = t.dir > 0 ? p - 30 : t.len - p;
       for (let i = 0; i < t.n; i++) {
-        const q = railPt(t.x, head - t.dir * (i + 0.5) * 21), c = t.cars[i];
-        c.visible = q[0] > -637 && q[1] < GZ1 - 12;
-        if (c.visible) {
-          c.position.set(q[0], -RAIL.D + 0.2, q[1]);
-          c.rotation.y = q[2];
-        }
+        const s = head - t.dir * (i + 0.5) * 21, c = t.cars[i];
+        c.visible = s > 3 && s < t.end - 12;
+        if (!c.visible) continue;
+        const q = railPt(t.x, s);
+        c.position.set(q[0], q[3] + 0.2, q[1]);
+        c.rotation.set(-Math.atan((railPt(t.x, s + 7)[3] - railPt(t.x, s - 7)[3]) / 14), q[2], 0);
       }
     }
   }
@@ -4268,7 +5391,7 @@ kbd {
     updateSignals(game.time);
     updateTreeLights(game.time);
     waterTex.offset.set(game.time * 4e-3, game.time * 25e-4);
-    bus.position.set(6, WATER_Y + 1.9 + Math.sin(game.time * 1.3) * 0.05, (game.time * 5 + 300) % 3500 - 1150);
+    moveBus(game.time);
     {
       const tz = 820 + Math.abs(game.time * 15 % 3100 - 1550);
       train.position.set(690, metroY(tz) + 0.1, tz);
