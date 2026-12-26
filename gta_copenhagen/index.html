@@ -1364,6 +1364,7 @@ kbd {
     [1.1, [[-57, 3125], [-93, 3118]]],
     [1.1, [[-91, 3118], [-99, 3158]]]
   ];
+  var boatJetties = [[1.3, [[77, 1163], [77, 1199]]], [1.1, [[103, 1163], [103, 1200]]], [2.4, [[127.4, 1163], [127.4, 1174]]]];
 
   // src/data/platforms.js
   var quay = (a, b, s) => {
@@ -1453,7 +1454,7 @@ kbd {
     }
     return out;
   }
-  var DECKS = [...CROSSINGS, ...PIERS, ...walkways.map(([hw, pts]) => ({ hw, rise: 0, pts }))];
+  var DECKS = [...CROSSINGS, ...PIERS, ...[...walkways, ...boatJetties].map(([hw, pts]) => ({ hw, rise: 0, pts }))];
   for (const c of CROSSINGS) if (c.hw > 4) for (const [i, j] of [[0, 1], [c.pts.length - 1, c.pts.length - 2]]) {
     const e = c.pts[i], q = c.pts[j], l = Math.hypot(e[0] - q[0], e[1] - q[1]), dx2 = (e[0] - q[0]) / l, dz2 = (e[1] - q[1]) / l;
     let gap = 0;
@@ -2144,14 +2145,14 @@ kbd {
     forecourt(hollow);
   }
   function mallEntrance(hollow, H2) {
-    const line3 = rounded([0, 1, 3, 5, 6].map((i) => hollow[i]), 3), n = line3.length - 1, dist = [0];
-    line3.slice(1).forEach((p, i) => dist.push(dist[i] + Math.hypot(p[0] - line3[i][0], p[1] - line3[i][1])));
+    const line4 = rounded([0, 1, 3, 5, 6].map((i) => hollow[i]), 3), n = line4.length - 1, dist = [0];
+    line4.slice(1).forEach((p, i) => dist.push(dist[i] + Math.hypot(p[0] - line4[i][0], p[1] - line4[i][1])));
     const len3 = dist[n];
     const P2 = (s, y, d = 0) => {
       if (d > 0) d += 0.3;
       let i = 0;
       while (i < n - 1 && dist[i + 1] < s) i++;
-      const a = line3[i], b = line3[i + 1], l = dist[i + 1] - dist[i], ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l, k = s - dist[i] + Math.max(0, s / len3 - 0.8) * 15 * y / 25;
+      const a = line4[i], b = line4[i + 1], l = dist[i + 1] - dist[i], ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l, k = s - dist[i] + Math.max(0, s / len3 - 0.8) * 15 * y / 25;
       return [a[0] + ux * k + uz * d, y, a[1] + uz * k - ux * d];
     };
     const top = (s) => H2 + 0.8 + 5 * (2 * s / len3 - 1) ** 2, face2 = (s, t, y0, y1, d, col, back) => {
@@ -2159,8 +2160,8 @@ kbd {
       S.quad(v2, col, null, m);
     }, flat2 = (y) => () => y;
     addPoly([...dist.map((s) => P2(s, 0, 0.4)).map((p) => [p[0], p[2]]), ...hollow.slice().reverse()], H2, SCREEN);
-    for (const p of [line3[0], line3[n]]) addCircle(p[0], p[1], 0.3);
-    at(...line3[n >> 1], () => {
+    for (const p of [line4[0], line4[n]]) addCircle(p[0], p[1], 0.3);
+    at(...line4[n >> 1], () => {
       for (let i = 0; i < n; i++) {
         const s2 = dist[i], t = dist[i + 1];
         face2(s2, t, flat2(0), top, 0.3, SCREEN);
@@ -2203,11 +2204,11 @@ kbd {
     });
   }
   function forecourt(hollow) {
-    const line3 = rounded([0, 1, 3, 5, 6].map((i) => hollow[i]), 2), hub = [-338, 1094];
+    const line4 = rounded([0, 1, 3, 5, 6].map((i) => hollow[i]), 2), hub = [-338, 1094];
     noParking.push([-347, 1091, 34]);
     setLayer(2);
-    poly([...line3, [-338, 1074], [-360, 1071], [-370, 1076], [-370, 1092], [-356, 1106], [-350, 1118]], "#bdb7ab");
-    for (const p of line3) line2([[hub[0], hub[1]], p], 0.35, "#a29c90");
+    poly([...line4, [-338, 1074], [-360, 1071], [-370, 1076], [-370, 1092], [-356, 1106], [-350, 1118]], "#bdb7ab");
+    for (const p of line4) line2([[hub[0], hub[1]], p], 0.35, "#a29c90");
     setLayer(8);
     poly([[-408, 1070], [-379, 1078], [-379, 1087], [-406, 1080]], ROAD);
     const bed = grow(ISLAND, -0.45);
@@ -2254,11 +2255,11 @@ kbd {
     return out;
   }
   function railSide() {
-    const line3 = LANES.find((l) => l.name === "Ingerslevsgade" && l.pts.length > 5).pts, from2 = 1, to = 4, pt = (i, s, o2) => {
-      const [ax, az] = line3[i], [bx2, bz2] = line3[i + 1], l = Math.hypot(bx2 - ax, bz2 - az), dx2 = (bx2 - ax) / l, dz2 = (bz2 - az) / l;
+    const line4 = LANES.find((l) => l.name === "Ingerslevsgade" && l.pts.length > 5).pts, from2 = 1, to = 4, pt = (i, s, o2) => {
+      const [ax, az] = line4[i], [bx2, bz2] = line4[i + 1], l = Math.hypot(bx2 - ax, bz2 - az), dx2 = (bx2 - ax) / l, dz2 = (bz2 - az) / l;
       return [ax + dx2 * s + dz2 * o2, az + dz2 * s - dx2 * o2];
     };
-    const len3 = (i) => Math.hypot(line3[i + 1][0] - line3[i][0], line3[i + 1][1] - line3[i][1]);
+    const len3 = (i) => Math.hypot(line4[i + 1][0] - line4[i][0], line4[i + 1][1] - line4[i][1]);
     setLayer(7);
     for (let i = from2; i < to; i++) {
       const L = len3(i);
@@ -3086,6 +3087,35 @@ kbd {
     christiansKirke();
     torv();
     moor();
+  }
+
+  // src/world/districts/havnestad-boats.js
+  var HULLS = ["#f4f3ee", "#f1eee6", "#e2e6e8", "#f4f3ee", "#2f4a6a", "#f1eee6", "#e9e4d8"];
+  var EAST2 = Math.PI / 2;
+  function moorHavnestad() {
+    const [[w1, [[west]]], [w2, [[middle2]]]] = boatJetties;
+    for (const [hw, [[x, z0], [, z1]]] of boatJetties) at(x, (z0 + z1) / 2, () => {
+      const z = Math.max(z0, 1165);
+      S.box(x, -0.16, (z + z1) / 2, hw * 2, 0.34, z1 - z, WOOD);
+      for (let p = z + 1.5; p < z1; p += 8) for (const s of [-1, 1]) S.cyl(x + s * hw, -0.9, p, 0.14, 3, "#4a4038");
+    });
+    const row = (x, zs2, dir, l, seed2) => zs2.forEach((z, i) => {
+      const k = i * 5 + seed2, len3 = l + k % 3 * 0.5, cx = x + dir * (len3 / 2 + 0.5), ry = dir * EAST2;
+      at(cx, z, () => {
+        if (k % 8 === 4) sailboat(cx, z, ry, len3, HULLS[k % 7]);
+        else {
+          motorboat(cx, z, ry, len3, HULLS[k % 7]);
+          if (k % 3 === 1) S.box(cx - dir * len3 * 0.14, -0.3, z, len3 * 0.42, 0.4, len3 * 0.26, "#2f7fc0");
+        }
+      });
+    });
+    const from2 = (z, n, step = 3.5) => Array.from({ length: n }, (_, i) => z + i * step);
+    row(west + w1, from2(1168, 6), 1, 6, 0);
+    row(west + w1, from2(1192.5, 2), 1, 6, 3);
+    row(middle2 - w2, from2(1168, 9), -1, 6.2, 1);
+    row(middle2 + w2, [1168, 1171.5, 1175, 1182, 1185.5, 1192.5, 1196], 1, 6.2, 2);
+    row(130, [1181], -1, 6, 1);
+    row(130, from2(1189.5, 4, 4.1), -1, 8.4, 2);
   }
 
   // src/world/districts/vold.js
@@ -4670,9 +4700,9 @@ kbd {
   var north = (x) => -1224 - 0.26 * (x + 350);
   var south2 = (x) => -1197 - 0.255 * (x + 350);
   function describeNyhavn() {
-    const HULLS = ["#7a3b2e", "#2a2b2e", "#3f7f5a", "#f1eee6", "#2f5f9e", "#8a5a35", "#5a3a24"];
+    const HULLS2 = ["#7a3b2e", "#2a2b2e", "#3f7f5a", "#f1eee6", "#2f5f9e", "#8a5a35", "#5a3a24"];
     for (let i = 0, x = -322; x < 25; i++) {
-      const l = 15 + i * 7 % 5 * 1.8, m = x + l / 2, c = HULLS[i % HULLS.length];
+      const l = 15 + i * 7 % 5 * 1.8, m = x + l / 2, c = HULLS2[i % HULLS2.length];
       x += l + 4;
       if (Math.abs(m + 123) < l / 2 + 8) continue;
       at(m, north(m), () => {
@@ -5925,10 +5955,10 @@ kbd {
     });
   }
   function vmBalconies() {
-    const line3 = [[2053, 3237], [2094, 3208.5], [2146, 3222]];
+    const line4 = [[2053, 3237], [2094, 3208.5], [2146, 3222]];
     at(2095, 3215, () => {
       for (let s = 0; s < 2; s++) {
-        const p = line3[s], q = line3[s + 1], l = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.floor(l / 5), nx = -(q[1] - p[1]) / l, nz = (q[0] - p[0]) / l;
+        const p = line4[s], q = line4[s + 1], l = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.floor(l / 5), nx = -(q[1] - p[1]) / l, nz = (q[0] - p[0]) / l;
         for (let i = 1; i < n; i++) for (let f = 1; f < 5; f++) {
           const [x, z] = mix3(p, q, (i + f % 2 * 0.5) / n);
           S.box(x + nx * 1.2, f * 3.3, z + nz * 1.2, 2.4, 0.9, 2.4, "#c5cace", Math.atan2(nx, nz) + Math.PI / 4);
@@ -6701,6 +6731,7 @@ kbd {
     for (const s of spans) R(s[0], s[1], s[2], s[3], s[2] - s[0] < 10 ? WOOD : PLAZA);
     for (const d of decks) R(d[0], d[1], d[2], d[3], d[1] > 1e3 ? "#8d949a" : WOOD);
     for (const p of platforms) poly(p.pts, p.c);
+    for (const [hw, pts] of boatJetties) line2(pts, hw * 2, WOOD);
     walkways.forEach(([hw, pts], i) => line2(pts, hw * 2, i ? i > 1 ? WOOD : GRANITE : "#a8685f"));
   }
   function bridgeRoadsOverWater() {
@@ -6884,6 +6915,7 @@ kbd {
     describeAmagerport();
     describeBlomst();
     plantVold();
+    moorHavnestad();
     assignPaint();
   }
 
@@ -7450,6 +7482,7 @@ kbd {
     ["Pressesiloen", 84, 806, 126, 835],
     ["Wennbergsiloen", 82, 944, 122, 996],
     ["Gemini Residence", 78, 1058, 120, 1122],
+    ["Bådelaug Havnestad", 75, 1162, 131, 1211],
     ["Bådelaug Havnestad", 75, 1163, 134, 1212],
     ["Radisson Blu", 540, -21, 630, 24],
     ["Hans Tausens Kirke", 260, 494, 304, 528],
@@ -7640,6 +7673,7 @@ kbd {
     ["Sluseholmen", -330, 2800, 1],
     ["Metropolis", -33, 2582, 1],
     ["Gemini Residence", 99, 1090, 1],
+    ["Bådelaug Havnestad", 103, 1187, 1],
     ["Aller", -112, 1034, 1],
     ["Havneholmen", -150, 1215, 1],
     ["Cykelslangen", -235, 1080, 1],
@@ -8131,7 +8165,7 @@ kbd {
   var LONGEST = 16e4;
   function createTuner(levels = LEVELS) {
     let i = 0, t = 0, skip = 3e3, all2 = [], sum = 0, good = 0, wait = TRY, from2 = null, up = false, idle = 0, rest = 6e4;
-    const clear2 = () => {
+    const clear3 = () => {
       all2 = [];
       sum = 0;
     };
@@ -8139,7 +8173,7 @@ kbd {
       i = k;
       skip = PAUSE;
       good = 0;
-      clear2();
+      clear3();
       return true;
     };
     return {
@@ -8148,7 +8182,7 @@ kbd {
       },
       frame(ms) {
         if (ms > 3e3) {
-          clear2();
+          clear3();
           skip = Math.max(skip, PAUSE);
           return false;
         }
@@ -8161,7 +8195,7 @@ kbd {
         sum += ms;
         if (sum < WINDOW || all2.length < 8) return false;
         const m = all2.sort((a, b) => a - b)[all2.length >> 1];
-        clear2();
+        clear3();
         if (m > SLOW) {
           good = 0;
           if (up) {
@@ -8491,11 +8525,118 @@ kbd {
     const [ax, az] = ROUTE[i - 1], [bx2, bz2] = ROUTE[i], t = (s - AT[i - 1]) / (AT[i] - AT[i - 1]);
     return [ax + (bx2 - ax) * t, az + (bz2 - az) * t, Math.atan2(bx2 - ax, bz2 - az)];
   }
+  var nearRoute = (x, z, m) => ROUTE.some(([bx2, bz2], i) => {
+    if (!i) return false;
+    const [ax, az] = ROUTE[i - 1], dx2 = bx2 - ax, dz2 = bz2 - az, t = Math.max(0, Math.min(1, ((x - ax) * dx2 + (z - az) * dz2) / (dx2 * dx2 + dz2 * dz2)));
+    return Math.hypot(x - ax - dx2 * t, z - az - dz2 * t) < m;
+  });
   function moveBus(t) {
     const p = (t * 5 + 2150) % (2 * LEG), back = p >= LEG, q = back ? p - LEG : p, run = Math.min(q, RUN2), s = back ? RUN2 - run : run;
     const [x, z, h] = routeAt(s), ahead2 = routeAt(Math.min(RUN2, s + 15))[2], behind = routeAt(Math.max(0, s - 15))[2];
     bus.position.set(x, WATER_Y + 1.9 + Math.sin(t * 1.3) * 0.05, z);
     bus.rotation.y = (q > RUN2 || Math.abs(ahead2 - behind) < 1e-6 ? h : (ahead2 + behind) / 2) + ((back ? 1 : 0) + Math.max(0, q - RUN2) / TURN2) * Math.PI;
+  }
+
+  // src/actors/herons.js
+  var COUNT = 4;
+  var HARBOR = 0.1;
+  var NATURE = { out: 10, reach: 8.5 };
+  var CITY = { out: 16, reach: 13 };
+  var SEEN = 180;
+  var STARE = 45;
+  var STAY = [240, 480];
+  var POST = 1.5;
+  var GRAY = "#939ea6";
+  var WING = "#76828c";
+  var PALE2 = "#e9e9e4";
+  var BLACK = "#22262b";
+  var BILL = "#dd9448";
+  var LEG2 = "#96705c";
+  var figure = (parts3) => {
+    const b = new Batch();
+    for (const [g, x, y, w, h, d, c, rz, z] of parts3) b.geo(GEO[g], mx(x, y, z || 0, w, h, d, 0, rz), c);
+    return b.toMesh(matSolid, true);
+  };
+  var BODY = figure([
+    ["cyl", 0.01, 0.05, 0.014, 0.72, 0.014, LEG2, 0, 0.05],
+    ["cyl", 0.04, 0.05, 0.014, 0.72, 0.014, LEG2, 0, -0.05],
+    ["sph", 0.03, 0.58, 0.25, 0.11, 0.09, PALE2, 1.05],
+    ["sph", -0.03, 0.56, 0.28, 0.125, 0.135, GRAY, 1.02],
+    ["box", -0.17, 0.34, 0.24, 0.05, 0.12, WING, 1],
+    ["sph", 0.075, 0.7, 0.09, 0.055, 0.125, BLACK, 0.95]
+  ]);
+  var HEAD = figure([
+    ["cyl", 0.01, 0.07, 0.05, 0.24, 0.046, PALE2, -0.3],
+    ["cyl", 0.035, 0.25, 0.034, 0.22, 0.032, PALE2, 0.08],
+    ["box", 0.066, 0.16, 0.012, 0.3, 0.02, "#5b6066", -0.08],
+    ["sph", 0.055, 0.375, 0.08, 0.045, 0.042, PALE2],
+    ["cone", 0.215, 0.365, 0.022, 0.22, 0.02, BILL, -Math.PI / 2 - 0.04],
+    ["box", 0.03, 0.405, 0.12, 0.022, 0.09, BLACK, 0.1],
+    ["box", -0.085, 0.355, 0.17, 0.014, 0.02, BLACK, 0.6],
+    ["box", 0.092, 0.384, 0.018, 0.018, 0.088, "#f0c433"]
+  ]);
+  var PILE = figure([["cyl", 0, -POST / 2 - 0.3, 0.17, POST + 0.6, 0.17, "#5a4a3a"], ["cyl", 0, -0.03, 0.18, 0.06, 0.18, "#8b8378"]]);
+  var line3 = (edges3) => {
+    let to = 0;
+    return edges3.map(([a, b]) => {
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      return { a, b, l, to: to += l };
+    });
+  };
+  var edges2 = (kind) => SHORES.flatMap(({ pts, bank }) => pts.map((a, i) => [a, pts[(i + 1) % pts.length], (bank || "")[i]]).filter((e) => e[2] === kind));
+  var banks = line3(edges2("1"));
+  var quays = line3([...edges2("0"), ...[-HB, HB].map((x) => [[x, HN], [x, ZV]])]);
+  var clear2 = (x, z, r2, n) => {
+    for (let i = 0; i < n; i++) {
+      const a = i / n * 2 * Math.PI;
+      if (isLand(x + Math.cos(a) * r2, z + Math.sin(a) * r2)) return false;
+    }
+    return true;
+  };
+  var alone = (x, z, reach) => {
+    if (!clear2(x, z, reach, 8)) return false;
+    for (let r2 = 0; r2 < reach + 0.7; r2 += 0.7) if (!clear2(x, z, r2, Math.ceil(r2 * 9) + 1)) return false;
+    return true;
+  };
+  function findSpot(city) {
+    const list = city ? quays : banks, { out, reach } = city ? CITY : NATURE, at3 = Math.random() * list[list.length - 1].to, { a, b, l, to } = list.find((k) => k.to >= at3), t = 1 - (to - at3) / l, dx2 = (b[0] - a[0]) / l, dz2 = (b[1] - a[1]) / l;
+    for (const s of [-1, 1]) {
+      const x = a[0] + dx2 * t * l - dz2 * s * out, z = a[1] + dz2 * t * l + dx2 * s * out;
+      if (inPoly(PLAY, x, z) && alone(x, z, reach) && !onBridge(x, z) && !CUTS.some((c) => inPoly(c.pts, x, z)) && !(city && nearRoute(x, z, 12))) return [x, z];
+    }
+    return null;
+  }
+  var herons = Array.from({ length: COUNT }, () => {
+    const g = new THREE.Group(), head = HEAD.clone(), pile = PILE.clone();
+    head.position.set(0.115, 0.74, 0);
+    g.add(BODY.clone(), head, pile);
+    g.visible = false;
+    scene.add(g);
+    return { g, head, pile, city: Math.random() < HARBOR, placed: false, until: 0 };
+  });
+  function updateHerons(dt) {
+    const f = game.inCar ? car : P;
+    for (const h of herons) {
+      const p = h.g.position, dx2 = f.x - p.x, dz2 = f.z - p.z, d = Math.hypot(dx2, dz2);
+      if (!h.placed || game.time > h.until && d > SEEN) {
+        const q = findSpot(h.city);
+        if (!q || Math.hypot(f.x - q[0], f.z - q[1]) < SEEN) continue;
+        p.set(q[0], WATER_Y + (h.city ? POST : 0), q[1]);
+        h.pile.visible = h.city;
+        h.city = Math.random() < HARBOR;
+        h.g.rotation.y = Math.random() * 2 * Math.PI;
+        h.head.rotation.y = 0;
+        h.placed = true;
+        h.until = game.time + STAY[0] + Math.random() * (STAY[1] - STAY[0]);
+        h.g.visible = false;
+        continue;
+      }
+      h.g.visible = d < SEEN;
+      if (!h.g.visible) continue;
+      const want = d < STARE ? lerpAngle(0, Math.atan2(dx2, dz2) - Math.PI / 2 - h.g.rotation.y, 1) : 0, turn3 = clamp(want, -1.3, 1.3);
+      h.g.rotation.y += (want - turn3) * Math.min(1, 0.8 * dt);
+      h.head.rotation.y += (turn3 - h.head.rotation.y) * Math.min(1, 4 * dt);
+    }
   }
 
   // src/actors/metro-train.js
@@ -8555,7 +8696,7 @@ kbd {
   var NEAR = 4.5;
   var SKIN = "#d9a47c";
   var COAT = "#f4f2ec";
-  var figure = (parts3) => {
+  var figure2 = (parts3) => {
     const b = new Batch();
     for (const [g, x, y, z, w, h, d, c, rz] of parts3) b.geo(g, mx(x, y, z, w, h, d, 0, rz), c);
     return b.toMesh(matSolid, true);
@@ -8565,11 +8706,11 @@ kbd {
   var Z2 = VOGN.z + 0.1;
   man.position.set(X2, 0.3, Z2);
   scene.add(man);
-  man.add(figure([[GEO.box, 0, 1.15, 0, 0.52, 0.75, 0.3, COAT], [GEO.box, 0, 1.05, 0.16, 0.4, 0.55, 0.03, "#c4262e"], [GEO.box, 0, 1.68, 0, 0.27, 0.3, 0.27, SKIN], [GEO.box, 0, 1.6, 0.14, 0.2, 0.07, 0.03, "#8a7a68"], [GEO.box, -0.33, 1.22, 0.08, 0.14, 0.5, 0.16, COAT]]));
-  var cap = figure([[GEO.box, 0, 1.87, 0, 0.3, 0.12, 0.3, COAT]]);
-  var hat = figure([[GEO.box, 0, 1.85, 0, 0.32, 0.09, 0.32, "#ffffff"], [GEO.cone, 0.03, 1.99, 0, 0.16, 0.26, 0.16, "#c4262e", -0.3], [GEO.ico0, 0.09, 2.09, 0, 0.05, 0.05, 0.05, "#ffffff"]]);
+  man.add(figure2([[GEO.box, 0, 1.15, 0, 0.52, 0.75, 0.3, COAT], [GEO.box, 0, 1.05, 0.16, 0.4, 0.55, 0.03, "#c4262e"], [GEO.box, 0, 1.68, 0, 0.27, 0.3, 0.27, SKIN], [GEO.box, 0, 1.6, 0.14, 0.2, 0.07, 0.03, "#8a7a68"], [GEO.box, -0.33, 1.22, 0.08, 0.14, 0.5, 0.16, COAT]]));
+  var cap = figure2([[GEO.box, 0, 1.87, 0, 0.3, 0.12, 0.3, COAT]]);
+  var hat = figure2([[GEO.box, 0, 1.85, 0, 0.32, 0.09, 0.32, "#ffffff"], [GEO.cone, 0.03, 1.99, 0, 0.16, 0.26, 0.16, "#c4262e", -0.3], [GEO.ico0, 0.09, 2.09, 0, 0.05, 0.05, 0.05, "#ffffff"]]);
   man.add(cap, hat);
-  var arm = figure([[GEO.box, 0, -0.24, 0, 0.14, 0.5, 0.16, COAT], [GEO.box, 0, -0.53, 0, 0.13, 0.13, 0.14, SKIN]]);
+  var arm = figure2([[GEO.box, 0, -0.24, 0, 0.14, 0.5, 0.16, COAT], [GEO.box, 0, -0.53, 0, 0.13, 0.13, 0.14, SKIN]]);
   arm.position.set(0.33, 1.48, 0);
   man.add(arm);
   var waving = 0;
@@ -8672,6 +8813,7 @@ kbd {
     updateJuletrae();
     updateTreeLights(game.time);
     updatePolsemand(dt);
+    updateHerons(dt);
     waterTex.offset.set(game.time * 4e-3, game.time * 25e-4);
     moveBus(game.time);
     moveMetro(game.time);
