@@ -6372,9 +6372,10 @@ kbd {
   }
 
   // src/world/kit/bridge.js
+  var FOOT2 = -2.6;
   function buildBridge(b, o2) {
     for (let x = b.xa; x < b.xd; x += 5) at(x + 2.5, b.zc, () => {
-      const xa = x, xb = Math.min(x + 5, b.xd), ya = b.y(xa), yb = b.y(xb), mid2 = (xa + xb) / 2, ym = (ya + yb) / 2, open3 = mid2 > b.xb && mid2 < b.xc, z0 = b.zc - b.hw, z1 = b.zc + b.hw;
+      const xa = x, xb = Math.min(x + 5, b.xd), ya = b.y(xa), yb = b.y(xb), mid2 = (xa + xb) / 2, ym = (ya + yb) / 2, z0 = b.zc - b.hw, z1 = b.zc + b.hw;
       const strip4 = (za, zb, col) => S.quad([[xa, ya, zb], [xb, yb, zb], [xb, yb, za], [xa, ya, za]], col);
       strip4(z0, b.zc - o2.bw, WALK);
       strip4(b.zc - o2.bw, b.zc - o2.rw, BIKE);
@@ -6395,11 +6396,15 @@ kbd {
         const jy = b.y(jc) + 0.035;
         D.quad([[jc - 0.4, jy, z1], [jc + 0.4, jy, z1], [jc + 0.4, jy, z0], [jc - 0.4, jy, z0]], "#2a2c2f");
       }
-      for (const z of [z0, z1]) {
-        if (open3) S.quad([[xa, ya - o2.gd(xa), z], [xb, yb - o2.gd(xb), z], [xb, yb + 0.25, z], [xa, ya + 0.25, z]], o2.steel, null, [mid2, ym - 1, b.zc]);
-        else S.quad([[xa, 0, z], [xb, 0, z], [xb, yb + 0.25, z], [xa, ya + 0.25, z]], GRANITE, null, [mid2, 0, b.zc]);
-      }
-      if (open3) S.quad([[xa, ya - 1.2, z0], [xb, yb - 1.2, z0], [xb, yb - 1.2, z1], [xa, ya - 1.2, z1]], o2.steelD, null, [mid2, ym + 5, b.zc]);
+      const Y2 = (u) => ya + (yb - ya) * (u - xa) / (xb - xa), cuts = [xa, ...[b.xb, b.xc].filter((u) => u > xa && u < xb), xb];
+      cuts.slice(1).forEach((v2, i) => {
+        const u = cuts[i], m = (u + v2) / 2, open3 = m > b.xb && m < b.xc;
+        for (const z of [z0, z1]) {
+          if (open3) S.quad([[u, Y2(u) - o2.gd(u), z], [v2, Y2(v2) - o2.gd(v2), z], [v2, Y2(v2) + 0.25, z], [u, Y2(u) + 0.25, z]], o2.steel, null, [m, ym - 1, b.zc]);
+          else S.quad([[u, FOOT2, z], [v2, FOOT2, z], [v2, Y2(v2) + 0.25, z], [u, Y2(u) + 0.25, z]], GRANITE, null, [m, 0, b.zc]);
+        }
+        if (open3) S.quad([[u, Y2(u) - 1.2, z0], [v2, Y2(v2) - 1.2, z0], [v2, Y2(v2) - 1.2, z1], [u, Y2(u) - 1.2, z1]], o2.steelD, null, [m, ym + 5, b.zc]);
+      });
       if (mid2 > b.xa + 9 && mid2 < b.xd - 9) for (const z of [z0 + 0.2, z1 - 0.2]) {
         S.box(xa, ya + 0.55, z, 0.14, 1.1, 0.14, o2.rail);
         const len4 = Math.hypot(xb - xa, yb - ya), rz = Math.atan2(yb - ya, xb - xa);
@@ -6407,7 +6412,7 @@ kbd {
         S.box(mid2, ym + 0.55, z, len4, 0.06, 0.06, o2.rail, 0, rz);
       }
     });
-    for (const e of [b.xb, b.xc]) at(e, b.zc, () => S.box(e, b.y(e) / 2, b.zc, 0.6, b.y(e), b.hw * 2 - 1, GRANITE));
+    for (const e of [b.xb, b.xc]) at(e, b.zc, () => S.box(e, (b.y(e) + FOOT2) / 2, b.zc, 0.6, b.y(e) - FOOT2, b.hw * 2 - 0.1, GRANITE));
     for (let x = b.xa + 12; x < b.xd - 10; x += 28.75) for (const s of [-1, 1]) lamp(x, b.zc + s * (b.hw - 0.6), 0, -s, b.y(x));
   }
   function columns(b, xs2, zs2) {
@@ -8824,12 +8829,12 @@ kbd {
   var indoors = (x, z) => x > PORCH[0] && x < W2 && z > -L3 && (x > -W2 || z > PORCH[1]) ? Math.min(1, Math.max(0, -2 * z)) : 0;
   var roomLight = (x, y, z, n) => lightFrom(lightsAt(z), z < -16.3 ? [0.13, 0.14, 0.15] : [0.17, 0.16, 0.21], x, y, z, n);
   var DESK = [0, -19.7];
-  var FOOT2 = rect3(-W2, 0, W2, -L3);
+  var FOOT3 = rect3(-W2, 0, W2, -L3);
   function nevskijWalls() {
     const wall5 = (x0, z0, x1, z1, h) => addPoly(rect3(x0, z0, x1, z1), h);
-    overhead.push({ pts: FOOT2, c: "#b0604c" });
+    overhead.push({ pts: FOOT3, c: "#b0604c" });
     setLayer(2);
-    poly(FOOT2, "#8a8072");
+    poly(FOOT3, "#8a8072");
     setLayer(9);
     poly(rect3(-12.3, 2.4, 11.4, 0), WALK);
     wall5(-W2, 0, W2, -0.5, 15);
@@ -8876,19 +8881,19 @@ kbd {
     S.box(x, t + k * 0.75, z, k * 0.7, 0.1, 0.12, GOLD7, 0, -0.4);
   }
   function outside3() {
-    const f = (x0, x1, y0, y1, b, col) => face(FOOT2, b, local2(x0, 0), local2(x1, 0), y0, y1, col, [0, 0, (x1 - x0) / 4, (y1 - y0) / 4]);
+    const f = (x0, x1, y0, y1, b, col) => face(FOOT3, b, local2(x0, 0), local2(x1, 0), y0, y1, col, [0, 0, (x1 - x0) / 4, (y1 - y0) / 4]);
     f(-W2, W2, 0, 3.8, S, STONE7);
     f(-W2, W2, 3.8, EAVE, T.brick, BRICK7);
     for (const [i, j] of [[1, 2], [2, 3], [3, 0]]) {
-      const a = FOOT2[i], b = FOOT2[j], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (i < 3) face(FOOT2, S, a, b, 0, 3.8, STONE7);
+      const a = FOOT3[i], b = FOOT3[j], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (i < 3) face(FOOT3, S, a, b, 0, 3.8, STONE7);
       else {
         const at3 = (z) => local2(-W2, z);
-        face(FOOT2, S, a, at3(WAY4[1]), 0, 3.8, STONE7);
-        face(FOOT2, S, at3(WAY4[0]), b, 0, 3.8, STONE7);
-        face(FOOT2, S, at3(WAY4[1]), at3(WAY4[0]), 2.6, 3.8, STONE7);
+        face(FOOT3, S, a, at3(WAY4[1]), 0, 3.8, STONE7);
+        face(FOOT3, S, at3(WAY4[0]), b, 0, 3.8, STONE7);
+        face(FOOT3, S, at3(WAY4[1]), at3(WAY4[0]), 2.6, 3.8, STONE7);
       }
-      face(FOOT2, T.brick, a, b, 3.8, EAVE, BRICK7, [0, 0, l / 4, (EAVE - 3.8) / 4]);
+      face(FOOT3, T.brick, a, b, 3.8, EAVE, BRICK7, [0, 0, l / 4, (EAVE - 3.8) / 4]);
     }
     const mid2 = rect3(-5.2, 0, 5.2, -4.4), top = rect3(-1.9, 0, 1.9, -1.4);
     polyWalls(T.brick, mid2, EAVE, mid2, 15, BRICK7, 1, 1);
@@ -11484,9 +11489,11 @@ kbd {
 
   // src/world/districts/sjaellandsbroen.js
   function describeSjaellandsbroen() {
-    const SB = mkBridge(3, "Sjællandsbroen", 3178, 13, -262, -200, -42, 20, 3.2, 0.8);
+    const SB = mkBridge(3, "Sjællandsbroen", 3178, 13, -262, -200, -23, 20, 3.2, 0.8);
     buildBridge(SB, { rw: 7, bw: 9.6, dash: [3.5], steel: "#8a9198", steelD: "#5f666c", rail: "#6d7378", gd: (x) => Math.abs(x + 121) < 18 ? 1.5 : 1.2 });
-    for (const x of [-180, -160, -120, -100, -80, -60]) at(x, 3178, () => S.box(x, -0.3, 3178, 3, 4.6, 26, GRANITE));
+    for (const x of [-180, -160, -120, -100, -80, -60]) at(x, 3178, () => {
+      for (const u of x === -60 ? [x, -42] : [x]) S.box(u, -0.3, 3178, 3, 4.6, 26, GRANITE);
+    });
   }
 
   // src/world/districts/kings-gate.js
