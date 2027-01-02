@@ -714,20 +714,26 @@ kbd {
     const k = new THREE.Color(c2);
     return [k.r, k.g, k.b];
   })());
-  function Batch(uv) {
+  var FOOT = 0.8;
+  var HIGH = 9;
+  var foot = (y) => FOOT + (1 - FOOT) * Math.min(1, Math.max(0, y) / HIGH);
+  function Batch(uv, feet) {
     this.p = [];
     this.n = [];
     this.c = [];
     this.u = uv ? [] : null;
+    this.feet = feet;
   }
   Batch.prototype.tri = function(a2, b3, c2, ua, ub, uc, col) {
     _a.set(b3[0] - a2[0], b3[1] - a2[1], b3[2] - a2[2]);
     _b.set(c2[0] - a2[0], c2[1] - a2[1], c2[2] - a2[2]);
     _n.crossVectors(_a, _b).normalize();
     this.p.push(a2[0], a2[1], a2[2], b3[0], b3[1], b3[2], c2[0], c2[1], c2[2]);
-    for (let i = 0; i < 3; i++) {
+    const wall7 = this.feet && Math.abs(_n.y) < 0.5;
+    for (const y of [a2[1], b3[1], c2[1]]) {
+      const k = wall7 ? foot(y) : 1;
       this.n.push(_n.x, _n.y, _n.z);
-      this.c.push(col[0], col[1], col[2]);
+      this.c.push(col[0] * k, col[1] * k, col[2] * k);
     }
     if (this.u) this.u.push(ua[0], ua[1], ub[0], ub[1], uc[0], uc[1]);
   };
@@ -757,9 +763,10 @@ kbd {
     for (let i = 0; i < P7.count; i++) {
       _a.fromBufferAttribute(P7, i).applyMatrix4(m);
       _n.fromBufferAttribute(N6, i).applyMatrix3(_nm).normalize();
+      const k = this.feet && Math.abs(_n.y) < 0.5 ? foot(_a.y) : 1;
       this.p.push(_a.x, _a.y, _a.z);
       this.n.push(_n.x, _n.y, _n.z);
-      this.c.push(col[0], col[1], col[2]);
+      this.c.push(col[0] * k, col[1] * k, col[2] * k);
       if (this.u) this.u.push(0, 0);
     }
   };
@@ -822,7 +829,7 @@ kbd {
   }
   var cur = (n) => {
     if (!CUR) throw new Error("geometry outside a tile build: " + n);
-    return CUR[n] || (CUR[n] = new Batch(n[0] === "T" || n === "G"));
+    return CUR[n] || (CUR[n] = new Batch(n[0] === "T" || n === "G", n[0] === "T" || n === "S"));
   };
   var eager = () => {
     if (CUR) throw new Error("world rule changed during a tile build");
@@ -1289,27 +1296,50 @@ kbd {
   LM.day = new THREE.MeshBasicMaterial({ vertexColors: true });
 
   // src/engine/environment.js
-  var SKY = (() => {
-    const c2 = document.createElement("canvas");
-    c2.width = 4;
-    c2.height = 512;
-    const x = c2.getContext("2d"), g = x.createLinearGradient(0, 0, 0, 512);
-    g.addColorStop(0, "#2c69b8");
-    g.addColorStop(0.3, "#6fa9e0");
-    g.addColorStop(0.47, "#f1dcb9");
-    g.addColorStop(0.5, "#e9d3b0");
-    g.addColorStop(1, "#e9d3b0");
-    x.fillStyle = g;
-    x.fillRect(0, 0, 4, 512);
-    const dome3 = new THREE.Mesh(new THREE.SphereGeometry(3200, 24, 16), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c2), side: THREE.BackSide, fog: false }));
-    scene.add(dome3);
-    return dome3;
-  })();
-  scene.add(new THREE.HemisphereLight(14083839, 9403747, 0.72));
-  var sun = new THREE.DirectionalLight(16769973, 0.85);
   var SUN_DIR = new THREE.Vector3(-70, 90, 55).normalize();
   var SUN_R = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), SUN_DIR).normalize();
   var SUN_U = new THREE.Vector3().crossVectors(SUN_DIR, SUN_R);
+  var WARM = [246, 218, 172];
+  var COOL = [214, 219, 222];
+  var SUN_X = SUN_DIR.x / Math.hypot(SUN_DIR.x, SUN_DIR.z);
+  var SUN_Z = SUN_DIR.z / Math.hypot(SUN_DIR.x, SUN_DIR.z);
+  var mixed = (a2, b3, t) => a2.map((v2, i) => v2 + (b3[i] - v2) * t);
+  var horizon = (x, z) => mixed(COOL, WARM, 0.5 + 0.5 * (x * SUN_X + z * SUN_Z));
+  var SKY = (() => {
+    const W8 = 256, H8 = 512, c2 = document.createElement("canvas");
+    c2.width = W8;
+    c2.height = H8;
+    const x = c2.getContext("2d"), img = x.createImageData(W8, H8), ZENITH = [44, 105, 184], BLUE2 = [111, 169, 224], GLOW2 = [255, 243, 214];
+    for (let i = 0; i < W8; i++) {
+      const a2 = (i + 0.5) / W8 * Math.PI * 2, dx2 = -Math.cos(a2), dz2 = Math.sin(a2), low = horizon(dx2, dz2);
+      for (let j = 0; j < H8; j++) {
+        const v2 = (j + 0.5) / H8, y = Math.cos(v2 * Math.PI), r2 = Math.sin(v2 * Math.PI), d = Math.max(0, dx2 * r2 * SUN_DIR.x + y * SUN_DIR.y + dz2 * r2 * SUN_DIR.z);
+        const sky = v2 < 0.3 ? mixed(ZENITH, BLUE2, v2 / 0.3) : v2 < 0.49 ? mixed(BLUE2, low, (v2 - 0.3) / 0.19) : low, glow = Math.min(1, Math.max(0, y / 0.25)) * (0.5 * d ** 7 + 0.5 * d ** 90) + (d > 0.9992 ? 1 : 0);
+        img.data.set([...mixed(sky, GLOW2, Math.min(1, glow)).map(Math.round), 255], (j * W8 + i) * 4);
+      }
+    }
+    x.putImageData(img, 0, 0);
+    const dome3 = new THREE.Mesh(new THREE.SphereGeometry(3200, 48, 24), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c2), side: THREE.BackSide, fog: false }));
+    scene.add(dome3);
+    return dome3;
+  })();
+  var ahead2 = new THREE.Vector3();
+  scene.onBeforeRender = (r2, s, camera2) => {
+    SKY.position.set(camera2.position.x, 0, camera2.position.z);
+    SKY.updateMatrixWorld();
+    camera2.getWorldDirection(ahead2);
+    const l = Math.hypot(ahead2.x, ahead2.z) || 1, [a2, b3, c2] = horizon(ahead2.x / l, ahead2.z / l);
+    scene.fog.color.setRGB(a2 / 255, b3 / 255, c2 / 255);
+  };
+  scene.add(new THREE.HemisphereLight(14083839, 13809556, 0.7));
+  {
+    const probe = new THREE.LightProbe(), y = [], c2 = new THREE.Color(12900095);
+    THREE.SphericalHarmonics3.getBasisAt(new THREE.Vector3(70, 22, -55).normalize(), y);
+    probe.sh.coefficients.forEach((v2, i) => v2.set(c2.r, c2.g, c2.b).multiplyScalar(y[i] * Math.PI));
+    probe.intensity = 0.4;
+    scene.add(probe);
+  }
+  var sun = new THREE.DirectionalLight(16768942, 0.74);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -140, right: 140, top: 140, bottom: -140, near: 10, far: 620 });
@@ -1416,7 +1446,7 @@ kbd {
   // src/world/collision.js
   var CELL = 50;
   var cells = /* @__PURE__ */ new Map();
-  var foot = [];
+  var foot2 = [];
   var treeDots = [];
   var overhead = [];
   function cellsIn(x0, z0, x1, z1, make) {
@@ -1457,7 +1487,7 @@ kbd {
   function solid(x0, z0, x1, z1, h, c2) {
     addRect({ x0, x1, z0, z1 });
     addOcc(x0, z0, x1, z1, h);
-    if (c2) foot.push({ x0, z0, x1, z1, c: c2 });
+    if (c2) foot2.push({ x0, z0, x1, z1, c: c2 });
   }
   function addLintel(pts, y0, h) {
     const xs3 = pts.map((p2) => p2[0]), zs3 = pts.map((p2) => p2[1]), o2 = { pts, y0, h };
@@ -2824,7 +2854,7 @@ kbd {
       addRect({ x0, x1, z0, z1 });
       addOcc(x0, z0, x1, z1, h);
     }, rect7 = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
-    foot.push({ x0: X02, z0: Z02, x1: X1, z1: Z1, c: BRICK });
+    foot2.push({ x0: X02, z0: Z02, x1: X1, z1: Z1, c: BRICK });
     wall7(X02 - 0.5, Z02, X02 + 1.4, Z1, 26);
     wall7(X1 - 1.4, Z02, X1, Z1, 26);
     for (const [a2, b3] of [[Z02 - 0.4, Z02 + THICK], [Z1 - THICK, Z1 + 0.4]]) {
@@ -3103,7 +3133,7 @@ kbd {
       const h = w / 2, spot3 = (q) => up4(q, o2, 0), bridge3 = line4.findIndex((q) => {
         const p2 = spot3(q);
         return crossingY(p2[0], p2[2]) !== null;
-      }), foot2 = bridge3 - 3, out = line4.findIndex((q) => {
+      }), foot3 = bridge3 - 3, out = line4.findIndex((q) => {
         const p2 = spot3(q);
         return p2[0] > front2(p2[2]) + 1;
       });
@@ -3114,14 +3144,14 @@ kbd {
           S.quad([up4(a3, o2, -RD, s), up4(b4, o2, -RD, s), up4(b4, o2, FLOOR, s), up4(a3, o2, FLOOR, s)], "#8d877b", null, mid3);
           S.quad([up4(a3, o2, FLOOR + 0.02, s), up4(b4, o2, FLOOR + 0.02, s), up4(b4, o2, FLOOR + 0.02, s * 0.86), up4(a3, o2, FLOOR + 0.02, s * 0.86)], EDGE2, null, m);
         }
-        if (i < out || i >= foot2) return;
+        if (i < out || i >= foot3) return;
         for (const s of [-h, h]) both([up4(a3, o2, FLOOR + 3.3), up4(b4, o2, FLOOR + 3.3), up4(b4, o2, FLOOR + 4.1, s), up4(a3, o2, FLOOR + 4.1, s)], "#8f9699", "#6b7073");
         if ((i - out) % 2 === 0) {
           const p2 = up4(a3, o2, 0);
           S.box(p2[0], FLOOR + 1.65, p2[2], 0.22, 3.3, 0.22, IRON);
         }
       });
-      const a2 = line4[foot2], on3 = (q) => [-1.3, 1.3].some((d) => {
+      const a2 = line4[foot3], on3 = (q) => [-1.3, 1.3].some((d) => {
         const p2 = up4(q, o2, 0, d);
         return crossingY(p2[0], p2[2]) !== null;
       }), between2 = (t2) => line4[bridge3 - 2].map((v2, i) => v2 + (line4[bridge3][i] - v2) * t2);
@@ -3687,12 +3717,12 @@ kbd {
     });
   }
   var SKY2 = [0.96, 0.98, 1];
-  var WARM = [1, 0.85, 0.6];
+  var WARM2 = [1, 0.85, 0.6];
   var HONEY = [1, 0.93, 0.76];
-  var HALLS = [[0, 7.5, 32, 11, 0.7, WARM], [0, 3, 21, 5, 0.7, SKY2], [0, 7.5, 50, 11, 0.6, WARM], ...[-34, -20, 20, 34].map((x) => [x, 7.6, 50.5, 9, 0.65, HONEY]), [0, 5, 64, 8, 0.4, SKY2]];
+  var HALLS = [[0, 7.5, 32, 11, 0.7, WARM2], [0, 3, 21, 5, 0.7, SKY2], [0, 7.5, 50, 11, 0.6, WARM2], ...[-34, -20, 20, 34].map((x) => [x, 7.6, 50.5, 9, 0.65, HONEY]), [0, 5, 64, 8, 0.4, SKY2]];
   var GARDEN2 = [[0, 21, CZ, 26, 1.25, HONEY], [-20, 3, 91, 5, 0.3, SKY2]];
   var TOP2 = [[0, 13, 112, 14, 0.75, SKY2], [0, 13, 124, 14, 0.75, SKY2], [0, 6, 96, 9, 0.4, HONEY]];
-  var PASSAGE = [[-45, 2.5, 91, 8, 0.8, SKY2], [-20, 3, 91, 8, 0.4, HONEY], [-33, 4, 91, 6, 0.4, WARM]];
+  var PASSAGE = [[-45, 2.5, 91, 8, 0.8, SKY2], [-20, 3, 91, 8, 0.4, HONEY], [-33, 4, 91, 6, 0.4, WARM2]];
   var light2 = (x, y, z, n) => {
     const k = z < 60 ? 0.5 : x < -20.05 ? 0.46 : z < 96 ? 0.62 : 0.56;
     return lightFrom(z < 60 ? HALLS : x < -20.05 ? PASSAGE : z < 96 ? GARDEN2 : TOP2, [k, k * 0.985, k * 0.95], x, y, z, n);
@@ -4298,7 +4328,7 @@ kbd {
   var STEEL_D = "#a9b0b4";
   var RAIL_C = "#8d979d";
   var ASPHALT = "#6b6e72";
-  var FOOT = "#a9a69f";
+  var FOOT2 = "#a9a69f";
   function describeBridge() {
     const Z6 = 1080, C5 = -0.5, STEP3 = 5, SWING = [-35, 20], PIVOT = -15, depth = (x) => x > SWING[0] && x < SWING[1] ? 1.95 : 1.2;
     addRect({ x0: -64, x1: 64, z0: Z6 + C5 - 0.4, z1: Z6 + C5 + 0.4 });
@@ -4309,7 +4339,7 @@ kbd {
     for (let xa = -75; xa < 75; xa += STEP3) at(xa + STEP3 / 2, Z6, () => {
       const xb = xa + STEP3, xm = xa + STEP3 / 2, ya = bryggeY(xa), yb = bryggeY(xb), d = depth(xm), ha = Math.abs(xa) < 65 ? 0.55 : 0, hb = Math.abs(xb) < 65 ? 0.55 : 0, len5 = Math.hypot(STEP3, yb - ya), rz = Math.atan2(yb - ya, STEP3);
       const strip6 = (z0, y0, z1, y1, c2, up4) => S.quad([[xa, ya + y0, Z6 + z0], [xb, yb + y0, Z6 + z0], [xb, yb + y1, Z6 + z1], [xa, ya + y1, Z6 + z1]], c2, null, [xm, (ya + yb) / 2 + (up4 ? -3 : up4 === false ? 3 : -0.3), Z6 + C5]);
-      strip6(-3, 0, C5 - 0.4, 0, FOOT, true);
+      strip6(-3, 0, C5 - 0.4, 0, FOOT2, true);
       strip6(C5 + 0.4, 0, 3, 0, ASPHALT, true);
       if (ha + hb) for (const [z0, z1, up0, up1] of [[-0.4, -0.28, 0, 1], [-0.28, 0.28, 1, 1], [0.28, 0.4, 1, 0]])
         S.quad([[xa, ya + ha * up0, Z6 + C5 + z0], [xb, yb + hb * up0, Z6 + C5 + z0], [xb, yb + hb * up1, Z6 + C5 + z1], [xa, ya + ha * up1, Z6 + C5 + z1]], STEEL, null, [xm, (ya + yb) / 2 - 1, Z6 + C5]);
@@ -4351,9 +4381,9 @@ kbd {
     });
     setLayer(2);
     line2([[-76, 1081.5], [-92, 1080.5], [-108, 1075]], 3, ASPHALT);
-    line2([[-76, 1078], [-86, 1078]], 2, FOOT);
+    line2([[-76, 1078], [-86, 1078]], 2, FOOT2);
     line2([[76, 1081.5], [83, 1082], [83, 1118]], 3, ASPHALT);
-    line2([[76, 1078], [84, 1077]], 2, FOOT);
+    line2([[76, 1078], [84, 1077]], 2, FOOT2);
   }
   function describeCykelslangen() {
     const path = [[-334, 1086, 0], [-332, 1077, 0.9], [-327, 1066, 2.4], [-316, 1060, 3.9], [-301, 1059, 5.1], [-285, 1064, 5.8], [-254, 1077, 5.8], [-234, 1081, 5.8], [-193, 1076, 5.8], [-169, 1075, 5.3], [-145, 1079, 3.6], [-120, 1083, 1.5], [-102, 1082, 0], [-88, 1081, 0]];
@@ -4427,7 +4457,7 @@ kbd {
     }
     at(X6, 1090, () => {
       for (const z of ZS) {
-        S.round(X6, base / 2, z, 10.4, base, "#b3aea4");
+        S.round(X6, base / 2 - 0.1, z, 10.4, base - 0.2, "#b3aea4");
         S.box(X6 - 10.2, 1.3, z, 0.6, 2.6, 2.4, "#25303a");
         S.round(X6, top + 1.6, z, 9.4, 2.2, "#dfe6ea");
         S.ball(X6, top + 2.6, z, 9.2, 1.5, 9.2, "#e4f1f5");
@@ -4780,14 +4810,30 @@ kbd {
       S.quad([v2(e[3], h), v2(e[0], h), v2(w, y2), v2(w, y2)], c2, null, ins);
     });
   }
+  var WHOLE = { x: -970.5, z: 2604.5, n: 38 };
+  function markTwins(houses) {
+    const by2 = /* @__PURE__ */ new Map(), rank = (o2) => (o2.own || "HX".includes(o2.roof || "-") ? 1e6 : 0) + o2.h * 10 + (o2.c ? 1 : 0);
+    for (const o2 of houses) {
+      if (o2.pts.length === WHOLE.n && o2.pts[0][0] === WHOLE.x && o2.pts[0][1] === WHOLE.z) {
+        o2.twin = true;
+        continue;
+      }
+      const k = o2.pts.map(String).sort().join(" "), t = by2.get(k);
+      if (!t) by2.set(k, o2);
+      else if (rank(o2) > rank(t)) {
+        t.twin = true;
+        by2.set(k, o2);
+      } else o2.twin = true;
+    }
+  }
   function townHouse(o2) {
-    if (o2.zone === "r") {
+    if (o2.zone === "r" && !o2.twin) {
       shed(o2);
       return;
     }
     const { pts, h } = o2, [style, tints, map2, gables] = ZONES[o2.zone], n = pts.length, cx = pts.reduce((a2, p2) => a2 + p2[0], 0) / n, cz = pts.reduce((a2, p2) => a2 + p2[1], 0) / n;
     const roof4 = o2.roof || ("mie".includes(o2.zone) ? "F" : gables ? "G" : "M"), y0 = Math.min(...pts.map((p2) => terrainY(p2[0], p2[1])));
-    if (roof4 === "H") {
+    if (roof4 === "H" || o2.twin) {
       at(cx, cz, () => {
       });
       return;
@@ -5232,17 +5278,17 @@ kbd {
     };
   }
   var WAY3 = [[-590, 208.3], [-581.6, 209.1], [-583, 235.8], [-591.4, 235.1]];
-  var HIGH = 4.2;
+  var HIGH2 = 4.2;
   var OPEN = [[-588, 200, 11], [-588, 242, 11]];
   var inWay = (x) => x > -592 && x < -581;
   function splitHall(pts) {
-    addLintel(WAY3, HIGH, 12);
+    addLintel(WAY3, HIGH2, 12);
     return [[...pts.slice(0, 19), WAY3[0], WAY3[3], ...pts.slice(21)], [WAY3[1], pts[19], pts[20], WAY3[2]]];
   }
   function hallHoles(pts) {
     return [[18, WAY3[0], WAY3[1]], [20, WAY3[2], WAY3[3]]].map(([i, p2, q]) => {
       const a2 = pts[i], b3 = pts[i + 1], t = (c2) => (c2[0] - a2[0]) / (b3[0] - a2[0]);
-      return { i, t0: t(p2), t1: t(q), y0: 0, y1: HIGH };
+      return { i, t0: t(p2), t1: t(q), y0: 0, y1: HIGH2 };
     });
   }
   function paintWay() {
@@ -5251,9 +5297,9 @@ kbd {
   }
   function passage(pts) {
     const m = [-586.5, 222], [a2, b3, c2, d] = WAY3, west3 = face2(d, a2, [-600, 222]), east2 = face2(b3, c2, [-570, 222]);
-    S.quad(WAY3.map((q) => [q[0], HIGH, q[1]]), "#34383c", null, [m[0], 90, m[1]]);
+    S.quad(WAY3.map((q) => [q[0], HIGH2, q[1]]), "#34383c", null, [m[0], 90, m[1]]);
     for (const f of [west3, east2]) {
-      f.rect(0, f.l, 0, HIGH, 0, "#d8d2c2");
+      f.rect(0, f.l, 0, HIGH2, 0, "#d8d2c2");
       f.rect(0, f.l, 0, 0.5, 0.05, "#6f6a60");
       for (let i = 0; i < 3; i++) {
         const s = f.l * (i + 0.5) / 3;
@@ -5272,16 +5318,16 @@ kbd {
     east2.name("SLIK", 2.4, 0.7, "#d9a92e", "#5a2a1a", east2.l * 5 / 6, 3.25, 0.12);
     const n = pts[17], o2 = pts[18], e = pts[19], left = face2(n, o2, [-600, 230]), front6 = face2(o2, e, [-590, 230]);
     for (const [f, s0, s1] of [[left, left.l - 13, left.l], [front6, 0, 15]]) {
-      f.rect(s0, s1, HIGH + 0.2, 9.1, 0.1, "#39464c");
+      f.rect(s0, s1, HIGH2 + 0.2, 9.1, 0.1, "#39464c");
       let i = 0;
       for (let s = s0 + 0.3; s < s1; s += 0.62) {
         const k = i++ % 2 ? 0.16 : -0.16;
-        bar(S, f.p(s - k, HIGH + 0.1, 0.4), f.p(s + k, 9.2, 0.4), 0.3, 0.17, WHITE4);
+        bar(S, f.p(s - k, HIGH2 + 0.1, 0.4), f.p(s + k, 9.2, 0.4), 0.3, 0.17, WHITE4);
       }
     }
     for (const [f, s0, s1] of [[face2(WAY3[0], WAY3[1], m), 0, 8.4], [face2(WAY3[2], WAY3[3], m), 0, 8.4]]) {
-      f.box((s0 + s1) / 2, HIGH - 0.1, 0.1, s1 - s0, 0.5, 0.3, "#e9e6dc");
-      f.lamps(s0 + 0.5, s1, HIGH - 0.1, 0.32, 0.9, [BULB]);
+      f.box((s0 + s1) / 2, HIGH2 - 0.1, 0.1, s1 - s0, 0.5, 0.3, "#e9e6dc");
+      f.lamps(s0 + 0.5, s1, HIGH2 - 0.1, 0.32, 0.9, [BULB]);
     }
   }
   function flyingTrunk({ pts }) {
@@ -5530,10 +5576,10 @@ kbd {
             at(mx2, mz, () => S.quad([[p2[0], 0, p2[1]], [q[0], 0, q[1]], [f[0], -2.1, f[1]], [e[0], -2.1, e[1]]], "#6f7f4a", null, [mx2, -30, mz]));
           } else if (dry) at(mx2, mz, () => {
             const ry = -Math.atan2(dz2, dx2);
-            S.box(mx2 - nx * 0.3, -RAIL.D / 2, mz - nz * 0.3, L5 / k + 0.1, RAIL.D, 0.6, "#918c82", ry);
+            S.box(mx2 - nx * 0.3, -RAIL.D / 2 - 0.03, mz - nz * 0.3, L5 / k + 0.1, RAIL.D, 0.6, "#918c82", ry);
             parapet(p2, q, nx, nz);
           });
-          else at(mx2, mz, () => S.box(mx2 - nx * 0.3, -1.5, mz - nz * 0.3, L5 / k, 3.02, 0.6, QUAY, -Math.atan2(dz2, dx2)));
+          else at(mx2, mz, () => S.box(mx2 - nx * 0.3, -1.53, mz - nz * 0.3, L5 / k, 3, 0.6, QUAY, -Math.atan2(dz2, dx2)));
         }
       });
     }
@@ -5548,8 +5594,8 @@ kbd {
           const a2 = hillNode(i, j), b3 = hillNode(i + 1, j), c2 = hillNode(i, j + 1), d = hillNode(i + 1, j + 1), top = Math.min(a2, b3, c2, d);
           if (a2 + b3 + c2 + d === 0) continue;
           const X6 = i * HILL, Z6 = j * HILL, X16 = X6 + HILL, Z15 = Z6 + HILL, col = color(i, j, top), up4 = [X6, -90, Z6];
-          S.quad([[X6, a2, Z6], [X16, b3, Z6], [X6, c2, Z15], [X6, c2, Z15]], col, null, up4);
-          S.quad([[X16, d, Z15], [X6, c2, Z15], [X16, b3, Z6], [X16, b3, Z6]], col, null, up4);
+          if (Math.max(a2, b3, c2) > 0.03) S.quad([[X6, a2, Z6], [X16, b3, Z6], [X6, c2, Z15], [X6, c2, Z15]], col, null, up4);
+          if (Math.max(b3, c2, d) > 0.03) S.quad([[X16, d, Z15], [X6, c2, Z15], [X16, b3, Z6], [X16, b3, Z6]], col, null, up4);
         }
       });
     }
@@ -5654,6 +5700,7 @@ kbd {
     footbridges();
     piers();
     openPassages();
+    markTwins(HOUSES);
     for (const h of HOUSES) townHouse(h);
   }
   function furnishInnerHarbor() {
@@ -6684,7 +6731,7 @@ kbd {
   // src/world/districts/tivoli-houses.js
   var GOLD3 = "#d9a521";
   var WHITE7 = "#f4f2ea";
-  var WARM2 = "#6b5a3c";
+  var WARM3 = "#6b5a3c";
   var PATINA = "#7fb09a";
   var SLATE5 = "#5d6268";
   var WOOD3 = "#4a3a30";
@@ -6697,7 +6744,7 @@ kbd {
     [-681, 56, 3.4, "#b8553c", ferryInn],
     [-690, 276, 6, "#7d7668", mountain],
     [-801, 190, 3.6, "#6d7276", (o2) => {
-      pavilion(o2.pts, { h: 3.6, c: WOOD3, g: WARM2, roof: "hip", rc: "#8b9296", rise: 1.5 });
+      pavilion(o2.pts, { h: 3.6, c: WOOD3, g: WARM3, roof: "hip", rc: "#8b9296", rise: 1.5 });
       gable2(-797.6, 196.5, 0.93, 0.36, "GRØFTEN");
     }],
     // low, of dark wood and glass
@@ -6714,12 +6761,12 @@ kbd {
       pavilion(o2.pts, { h: 5, c: "#e9e0c4", roof: "flat", rc: "#c9cbc6", awn: "#c8453a" });
       for (let i = 0; i < 4; i++) S.box(-758 + i * 4, 5.7, 141 + i * 2.6, 2.6, 0.8, 9, "#a9bfc4", 0.55);
     }],
-    [-785, 160, 5.4, "#6d7276", (o2) => pavilion(o2.pts, { h: 5.4, c: "#3f5f4d", g: WARM2, roof: "hip", rc: "#6d7276", rise: 2 })],
+    [-785, 160, 5.4, "#6d7276", (o2) => pavilion(o2.pts, { h: 5.4, c: "#3f5f4d", g: WARM3, roof: "hip", rc: "#6d7276", rise: 2 })],
     [-801, 85, 5, "#5a6a5a", (o2) => pavilion(o2.pts, { h: 5, c: "#4f6a58", g: null, lamps: 0 })],
     [-792, 113, 3, "#6f5a45", arbor],
     [-731, 126, 3, "#6f5a45", arbor],
     [-666, 122, 4.2, "#d3dbd8", (o2) => {
-      pavilion(o2.pts, { h: 4.2, c: "#3f6f5a", g: WARM2, rc: "#8fa3a0" });
+      pavilion(o2.pts, { h: 4.2, c: "#3f6f5a", g: WARM3, rc: "#8fa3a0" });
       for (let i = 0; i < 6; i++) S.box(-676.5 + i * 3.6, 4.9, 128.5 - i * 2.2, 1.7, 0.5, 15, WHITE7, -0.55);
     }],
     // the restaurant by the lake under white strips of roof
@@ -6809,7 +6856,7 @@ kbd {
   }
   function nimb({ pts }) {
     polyWalls(S, pts, 0, pts, 11, WHITE7);
-    windows(pts, 0.8, 4.6, 2, 1.1, WARM2, 1);
+    windows(pts, 0.8, 4.6, 2, 1.1, WARM3, 1);
     windows(pts, 6.6, 9, 0.8, 1.7, "#4a5358", 1);
     polyFlat(pts, 11, "#5d6268");
     bulbs(grow(pts, 0.05), 5.6, 1.8);
@@ -7158,6 +7205,14 @@ kbd {
     });
     fountain(-670, -295, 3);
     at(-670, -295, () => S.box(-670, 2, -295, 0.9, 3, 0.9, SLATE));
+  }
+
+  // src/world/feet.js
+  function paintFeet() {
+    const houses = /* @__PURE__ */ new Set();
+    for (const c2 of cells.values()) for (const p2 of c2.p) if (p2.h >= 3) houses.add(p2.pts);
+    setLayer(8.5);
+    for (const pts of [...houses, ...foot2.map((f) => [[f.x0, f.z0], [f.x1, f.z0], [f.x1, f.z1], [f.x0, f.z1]])]) for (const w of [5, 2.4]) line2([...pts, pts[0]], w, "rgba(46,42,58,.13)");
   }
 
   // src/world/districts/holmens-kirke.js
@@ -8258,7 +8313,7 @@ kbd {
   }
 
   // src/world/kit/bridge.js
-  var FOOT2 = -2.6;
+  var FOOT3 = -2.6;
   function buildBridge(b3, o2) {
     for (let x = b3.xa; x < b3.xd; x += 5) at(x + 2.5, b3.zc, () => {
       const xa = x, xb = Math.min(x + 5, b3.xd), ya = b3.y(xa), yb = b3.y(xb), mid3 = (xa + xb) / 2, ym = (ya + yb) / 2, z0 = b3.zc - b3.hw, z1 = b3.zc + b3.hw;
@@ -8287,7 +8342,7 @@ kbd {
         const u = cuts[i], m = (u + v2) / 2, open4 = m > b3.xb && m < b3.xc;
         for (const z of [z0, z1]) {
           if (open4) S.quad([[u, Y3(u) - o2.gd(u), z], [v2, Y3(v2) - o2.gd(v2), z], [v2, Y3(v2) + 0.25, z], [u, Y3(u) + 0.25, z]], o2.steel, null, [m, ym - 1, b3.zc]);
-          else S.quad([[u, FOOT2, z], [v2, FOOT2, z], [v2, Y3(v2) + 0.25, z], [u, Y3(u) + 0.25, z]], GRANITE, null, [m, 0, b3.zc]);
+          else S.quad([[u, FOOT3, z], [v2, FOOT3, z], [v2, Y3(v2) + 0.25, z], [u, Y3(u) + 0.25, z]], GRANITE, null, [m, 0, b3.zc]);
         }
         if (open4) S.quad([[u, Y3(u) - 1.2, z0], [v2, Y3(v2) - 1.2, z0], [v2, Y3(v2) - 1.2, z1], [u, Y3(u) - 1.2, z1]], o2.steelD, null, [m, ym + 5, b3.zc]);
       });
@@ -8298,7 +8353,7 @@ kbd {
         S.box(mid3, ym + 0.55, z, len5, 0.06, 0.06, o2.rail, 0, rz);
       }
     });
-    for (const e of [b3.xb, b3.xc]) at(e, b3.zc, () => S.box(e, (b3.y(e) + FOOT2) / 2, b3.zc, 0.6, b3.y(e) - FOOT2, b3.hw * 2 - 0.1, GRANITE));
+    for (const e of [b3.xb, b3.xc]) at(e, b3.zc, () => S.box(e, (b3.y(e) + FOOT3) / 2, b3.zc, 0.6, b3.y(e) - FOOT3, b3.hw * 2 - 0.1, GRANITE));
     for (let x = b3.xa + 12; x < b3.xd - 10; x += 28.75) for (const s of [-1, 1]) lamp(x, b3.zc + s * (b3.hw - 0.6), 0, -s, b3.y(x));
   }
   function columns(b3, xs3, zs3) {
@@ -8339,7 +8394,7 @@ kbd {
       S.box(-27, ty + 10.3, 20, 3, 0.8, 3, COPPER);
       S.cyl(-27, ty + 12.6, 20, 0.06, 4, "#3a3d40");
     });
-    foot.push({ x0: -30, z0: 17, x1: -24, z1: 23, c: COPPER });
+    foot2.push({ x0: -30, z0: 17, x1: -24, z1: 23, c: COPPER });
     buildBridge(KB, {
       rw: 7,
       bw: 9.6,
@@ -8371,7 +8426,7 @@ kbd {
       kTower(-22, z - 17.5);
       kTower(22, z + 17.5);
     });
-    foot.push({ x0: -24.5, z0: KB.zc - 20, x1: -19.5, z1: KB.zc - 15, c: COPPER }, { x0: 19.5, z0: KB.zc + 15, x1: 24.5, z1: KB.zc + 20, c: COPPER });
+    foot2.push({ x0: -24.5, z0: KB.zc - 20, x1: -19.5, z1: KB.zc - 15, c: COPPER }, { x0: 19.5, z0: KB.zc + 15, x1: 24.5, z1: KB.zc + 20, c: COPPER });
     for (let i = 0; i < 30; i++) at(-72.5 + i * 5, lilleZ(-72.5 + i * 5), () => {
       const NAVY = "#232c3b", xa = -75 + i * 5, xb = xa + 5, za = lilleZ(xa), zb = lilleZ(xb), ya = terrainY(xa, za), yb = terrainY(xb, zb), up4 = [xa, ya + 6, za];
       S.quad([[xa, ya, za + 3.4], [xb, yb, zb + 3.4], [xb, yb, zb - 3.4], [xa, ya, za - 3.4]], "#8d949a");
@@ -8397,16 +8452,16 @@ kbd {
     });
     solid(-215, 24, -178, 58, 7, "#d8d8d2");
     addOcc(-203, 24, -187, 58, 56);
-    foot.push({ x0: -203, z0: 24, x1: -187, z1: 58, c: "#ffffff" });
+    foot2.push({ x0: -203, z0: 24, x1: -187, z1: 58, c: "#ffffff" });
     at(-195, 41, () => {
       bldNow("modern", -215, 24, -178, 58, 0, 7, "#d8d8d2", { roof: "#6b6d70" });
-      bldNow("hostel", -203, 24, -187, 58, 0, 56, "#ffffff", { roof: "#7a7d80" });
+      bldNow("hostel", -203, 24, -187, 58, 7, 56, "#ffffff", { roof: "#7a7d80" });
       S.box(-195, 57.6, 41, 8, 3.2, 14, "#c9ccce");
       sign("DANHOSTEL", 30, 4.2, "#17365f", "#ffffff", -186.9, 53, 41, Math.PI / 2);
       sign("DANHOSTEL", 30, 4.2, "#17365f", "#ffffff", -203.1, 53, 41, -Math.PI / 2);
     });
     solid(-204, 105, -194, 117, 3, null);
-    foot.push({ x0: -234, z0: 90, x1: -164, z1: 134, c: "#d2ecf5" });
+    foot2.push({ x0: -234, z0: 90, x1: -164, z1: 134, c: "#d2ecf5" });
     for (const [cx, cz] of [[-212, 102], [-186, 102], [-199, 121]]) addBox(cx, cz, 1.6, 1.6);
     at(-199, 111, () => {
       const tint = "#d2ecf5", lo = [-214, 100, -184, 122], mid3 = [-234, 90, -164, 134], top = [-226, 97, -174, 127];
@@ -8605,13 +8660,13 @@ kbd {
       const a2 = metroLen * i / n, b3 = metroLen * (i + 1) / n, m = metroPt((a2 + b3) / 2), low = m[3] < 3.4;
       if (m[3] < -0.4) continue;
       at(m[0], m[1], () => {
-        const ins = p3((a2 + b3) / 2, 0, -0.4), foot2 = (u, o2) => {
+        const ins = p3((a2 + b3) / 2, 0, -0.4), foot3 = (u, o2) => {
           const v2 = p3(u, o2, -0.9);
           if (low) v2[1] = -0.1;
           return v2;
         };
         S.quad([p3(a2, -W8, 0), p3(b3, -W8, 0), p3(b3, W8, 0), p3(a2, W8, 0)], "#6d6f73", null, [ins[0], ins[1] - 30, ins[2]]);
-        for (const o2 of [-W8, W8]) S.quad([foot2(a2, o2), foot2(b3, o2), p3(b3, o2, 1), p3(a2, o2, 1)], CONC, null, ins);
+        for (const o2 of [-W8, W8]) S.quad([foot3(a2, o2), foot3(b3, o2), p3(b3, o2, 1), p3(a2, o2, 1)], CONC, null, ins);
         for (const o2 of [-2.6, -1.2, 1.2, 2.6]) S.quad([p3(a2, o2 - 0.08, 0.06), p3(b3, o2 - 0.08, 0.06), p3(b3, o2 + 0.08, 0.06), p3(a2, o2 + 0.08, 0.06)], "#b9bdc0", null, [ins[0], ins[1] - 30, ins[2]]);
         if (!low) S.quad([p3(a2, -W8, -0.9), p3(b3, -W8, -0.9), p3(b3, W8, -0.9), p3(a2, W8, -0.9)], "#8f8c85", null, [ins[0], ins[1] + 30, ins[2]]);
       });
@@ -8695,7 +8750,7 @@ kbd {
   var WALL5 = 22.4;
   var SHELL = 23.5;
   var DOOR3 = 2.2;
-  var HIGH2 = 6.6;
+  var HIGH3 = 6.6;
   var SPRING2 = 7;
   var CORNICE = 12;
   var DRUM = [23.5, 29];
@@ -8728,7 +8783,7 @@ kbd {
       const a2 = gap + i * step2, b3 = a2 + step2;
       addPoly([F3.xz(...polar(WALL5, a2)), F3.xz(...polar(WALL5, b3)), i === n - 1 ? F3.xz(25.5, -DOOR3) : F3.xz(...polar(out(b3), b3)), i ? F3.xz(...polar(out(a2), a2)) : F3.xz(25.5, DOOR3)], 20);
     }
-    addLintel(F3.rect(WALL5, -DOOR3, 25.5, DOOR3), HIGH2, 20);
+    addLintel(F3.rect(WALL5, -DOOR3, 25.5, DOOR3), HIGH3, 20);
     for (let i = 0; i < 12; i++) {
       const c2 = 15 + i * 30;
       addPoly([[R4, c2 - 4.5], [R4, c2 + 4.5], [PIER, c2 + 4.5], [PIER, c2 - 4.5]].map(([r2, a2]) => F3.xz(...polar(r2, a2))), 30);
@@ -8764,13 +8819,13 @@ kbd {
       S.box(0, 14.4, s * 17, 51, 0.9, 1, EDGE3);
       S.box(s * 25, 14.4, 0, 1, 0.9, 34, EDGE3);
     }
-    front6(-DOOR3, DOOR3, HIGH2, 14, 25, MARBLE);
-    front6(-DOOR3, DOOR3, HIGH2, 13.6, 25.1, "#5d5a54");
+    front6(-DOOR3, DOOR3, HIGH3, 14, 25, MARBLE);
+    front6(-DOOR3, DOOR3, HIGH3, 13.6, 25.1, "#5d5a54");
     q([[-25, 0, -17], [-25, 0, 17], [-25, 14, 17], [-25, 14, -17]], MARBLE, [0, 0, 0]);
     q([[-25, 14, -17], [25, 14, -17], [25, 14, 17], [-25, 14, 17]], EDGE3, [0, 0, 0]);
     S.box(25.2, 3.3, -DOOR3 - 0.2, 0.5, 6.8, 0.4, EDGE3);
     S.box(25.2, 3.3, DOOR3 + 0.2, 0.5, 6.8, 0.4, EDGE3);
-    S.box(25.2, HIGH2 + 0.2, 0, 0.5, 0.5, 5.2, EDGE3);
+    S.box(25.2, HIGH3 + 0.2, 0, 0.5, 0.5, 5.2, EDGE3);
     for (const s of [-1, 1]) S.box(26, 2.6, s * (DOOR3 + 0.12), 1.7, 5, 0.12, "#4a3a2c", -s * 0.25);
     portico(27.5, 22, 6, 0.1, 15.2, "#e9e3d6");
     S.box(30.5, 0.05, 0, 4, 0.1, 24, GRANITE);
@@ -8821,8 +8876,8 @@ kbd {
     goldCross(0, 74.6, 0, 4);
   }
   var SKY3 = [0.95, 0.98, 1];
-  var WARM3 = [1, 0.8, 0.5];
-  var LIGHTS = [[0, 30, 0, 26, 1.15, SKY3], [-7, 9, -5, 12, 0.4, [1, 0.93, 0.78]], [24, 3, 0, 5, 0.8, SKY3], [ALTAR + 1.5, 3, 0, 3, 0.45, WARM3], ...AISLE.map((a2) => [...pt(21.5, a2, 5.5), 4, 0.8, SKY3])];
+  var WARM4 = [1, 0.8, 0.5];
+  var LIGHTS = [[0, 30, 0, 26, 1.15, SKY3], [-7, 9, -5, 12, 0.4, [1, 0.93, 0.78]], [24, 3, 0, 5, 0.8, SKY3], [ALTAR + 1.5, 3, 0, 3, 0.45, WARM4], ...AISLE.map((a2) => [...pt(21.5, a2, 5.5), 4, 0.8, SKY3])];
   var light3 = (x, y, z, n) => {
     const k = y < 11.9 && Math.hypot(x, z) > R4 + 0.1 ? 0.42 : 0.72;
     return lightFrom(LIGHTS, [k, k * 0.99, k * 0.96], x, y, z, n);
@@ -8841,9 +8896,9 @@ kbd {
     for (const s of [-1, 1]) DAY.box(4.5, 0.035, s * 1.1, 21.5, 0.02, 0.12, BLACK8);
     DAY.box(-11.4, 0.06, 0, 7, 0.12, 12.4, "#a89f90");
     for (const [x, z] of [[-9.6, -3.6], [-9.6, 0], [-9.6, 3.6], [-12, -3.6], [-12, 3.6]]) DAY.box(x, 0.125, z, 1.7, 0.02, 2.6, "#8a6a4f");
-    for (const s of [-1, 1]) F3.quad(DAY, [[WALL5 - 0.3, 0, s * DOOR3], [25.1, 0, s * DOOR3], [25.1, HIGH2, s * DOOR3], [WALL5 - 0.3, HIGH2, s * DOOR3]], GRAY3, [24, 3, s * 5]);
-    F3.quad(DAY, [[WALL5 - 0.3, HIGH2, -DOOR3], [25.1, HIGH2, -DOOR3], [25.1, HIGH2, DOOR3], [WALL5 - 0.3, HIGH2, DOOR3]], CREAM7, [24, 9, 0]);
-    const cut3 = [[0, 5.63, 0, HIGH2], [360, 5.63, 0, HIGH2], ...AISLE.map((a2) => [a2, 2.9, 2.6, 8.6])], edges4 = [...new Set([...Array.from({ length: 49 }, (_, i) => i * 7.5), ...cut3.flatMap(([a2, w]) => [a2 - w, a2 + w])].filter((a2) => a2 >= 0 && a2 <= 360))].sort((a2, b3) => a2 - b3);
+    for (const s of [-1, 1]) F3.quad(DAY, [[WALL5 - 0.3, 0, s * DOOR3], [25.1, 0, s * DOOR3], [25.1, HIGH3, s * DOOR3], [WALL5 - 0.3, HIGH3, s * DOOR3]], GRAY3, [24, 3, s * 5]);
+    F3.quad(DAY, [[WALL5 - 0.3, HIGH3, -DOOR3], [25.1, HIGH3, -DOOR3], [25.1, HIGH3, DOOR3], [WALL5 - 0.3, HIGH3, DOOR3]], CREAM7, [24, 9, 0]);
+    const cut3 = [[0, 5.63, 0, HIGH3], [360, 5.63, 0, HIGH3], ...AISLE.map((a2) => [a2, 2.9, 2.6, 8.6])], edges4 = [...new Set([...Array.from({ length: 49 }, (_, i) => i * 7.5), ...cut3.flatMap(([a2, w]) => [a2 - w, a2 + w])].filter((a2) => a2 >= 0 && a2 <= 360))].sort((a2, b3) => a2 - b3);
     for (let i = 1; i < edges4.length; i++) {
       const a2 = edges4[i - 1], b3 = edges4[i], m = (a2 + b3) / 2, h = cut3.find((c2) => Math.abs(m - c2[0]) < c2[1]);
       if (!h) {
@@ -9027,7 +9082,7 @@ kbd {
         S.box(-1.6, 8.6, 0, 5, 17.2, 17, PALACE2);
         for (let i = 0; i < 6; i++) S.cyl(1.3, 10.4, -7 + i * 2.8, 0.48, 11.4, "#e6e0d0");
         S.box(1, 4.5, 0, 1.6, 0.5, 17.4, "#bfb8a6");
-        S.box(0.6, 16.6, 0, 3.4, 1.2, 18, "#bfb8a6");
+        S.box(0.6, 16.64, 0, 3.4, 1.2, 18, "#bfb8a6");
         for (const s of [-5, 0, 5]) {
           S.box(1, 2, s, 0.5, 3.6, 2, "#2d3335");
           S.box(1, 7.5, s, 0.4, 4, 1.7, "#2d3944");
@@ -10037,7 +10092,7 @@ kbd {
       solid(x - 9, z - 9, x + 9, z + 9, h, "#e6e2d8");
       addCircle(x, z, 12.4);
       at(x, z, () => {
-        S.round(x, h / 2, z, 11.8, h, "#2d3a44");
+        S.round(x, h / 2 - 0.1, z, 11.8, h - 0.1, "#2d3a44");
         for (let i = 0; i < n; i++) {
           S.round(x, i * FLOOR2 + 0.95, z, 12, 1.9, "#e9e6de");
           S.round(x, i * FLOOR2 + 3.1, z, 13.2, 0.2, "#f4f2ec");
@@ -10879,23 +10934,23 @@ kbd {
   var WOOD7 = "#5a3a26";
   var CANDLES = [[-6.2, -3.4], [6.2, -3.4], [-2.2, -11.2], [2.2, -11.2]];
   var LECTERN = [0, -9.2];
-  var WARM4 = [1, 0.7, 0.36];
+  var WARM5 = [1, 0.7, 0.36];
   var DAY2 = [0.62, 0.74, 0.9];
   var HANG = [0, 5.9, -6.3];
-  var NAVE2 = [...CANDLES.map(([x, z]) => [x, 1.55, z, 1.7, 1.25, WARM4]), [...HANG, 4.2, 0.85, WARM4], [-10.25, 1.6, 0.5, 2, 1.1, DAY2], [-8, 1.6, -1.6, 1.5, 0.4, DAY2]];
-  var ALTAR2 = [[0.45, 1.65, -14.3, 1.9, 1.5, WARM4], [0, 5, -11, 3, 0.22, WARM4]];
+  var NAVE2 = [...CANDLES.map(([x, z]) => [x, 1.55, z, 1.7, 1.25, WARM5]), [...HANG, 4.2, 0.85, WARM5], [-10.25, 1.6, 0.5, 2, 1.1, DAY2], [-8, 1.6, -1.6, 1.5, 0.4, DAY2]];
+  var ALTAR2 = [[0.45, 1.65, -14.3, 1.9, 1.5, WARM5], [0, 5, -11, 3, 0.22, WARM5]];
   var NEST = [[0, 2.55, -18.3, 2.1, 1.75, [1, 0.84, 0.52]], [-0.1, 1.3, -19.3, 0.7, 0.5, [1, 0.7, 0.3]]];
   var HALOS = [...CANDLES.map(([x, z]) => [x, 1.46, z, 1.5]), [HANG[0], 6, HANG[2], 4.2], [0.45, 1.58, -14.4, 1.4], [0, 2.7, -18.3, 1.3, 1]];
   var lightsAt = (z) => z < -16.3 ? NEST : z < -12.65 ? ALTAR2 : NAVE2;
   var indoors = (x, z) => x > PORCH[0] && x < W5 && z > -L3 && (x > -W5 || z > PORCH[1]) ? Math.min(1, Math.max(0, -2 * z)) : 0;
   var roomLight = (x, y, z, n) => lightFrom(lightsAt(z), z < -16.3 ? [0.13, 0.14, 0.15] : [0.17, 0.16, 0.21], x, y, z, n);
   var DESK = [0, -19.7];
-  var FOOT3 = rect3(-W5, 0, W5, -L3);
+  var FOOT4 = rect3(-W5, 0, W5, -L3);
   function nevskijWalls() {
     const wall7 = (x0, z0, x1, z1, h) => addPoly(rect3(x0, z0, x1, z1), h);
-    overhead.push({ pts: FOOT3, c: "#b0604c" });
+    overhead.push({ pts: FOOT4, c: "#b0604c" });
     setLayer(2);
-    poly(FOOT3, "#8a8072");
+    poly(FOOT4, "#8a8072");
     setLayer(9);
     poly(rect3(-12.3, 2.4, 11.4, 0), WALK);
     wall7(-W5, 0, W5, -0.5, 15);
@@ -10942,19 +10997,19 @@ kbd {
     S.box(x, t + k * 0.75, z, k * 0.7, 0.1, 0.12, GOLD7, 0, -0.4);
   }
   function outside4() {
-    const f = (x0, x1, y0, y1, b3, col) => face(FOOT3, b3, local2(x0, 0), local2(x1, 0), y0, y1, col, [0, 0, (x1 - x0) / 4, (y1 - y0) / 4]);
+    const f = (x0, x1, y0, y1, b3, col) => face(FOOT4, b3, local2(x0, 0), local2(x1, 0), y0, y1, col, [0, 0, (x1 - x0) / 4, (y1 - y0) / 4]);
     f(-W5, W5, 0, 3.8, S, STONE9);
     f(-W5, W5, 3.8, EAVE, T.brick, BRICK10);
     for (const [i, j] of [[1, 2], [2, 3], [3, 0]]) {
-      const a2 = FOOT3[i], b3 = FOOT3[j], l = Math.hypot(b3[0] - a2[0], b3[1] - a2[1]);
-      if (i < 3) face(FOOT3, S, a2, b3, 0, 3.8, STONE9);
+      const a2 = FOOT4[i], b3 = FOOT4[j], l = Math.hypot(b3[0] - a2[0], b3[1] - a2[1]);
+      if (i < 3) face(FOOT4, S, a2, b3, 0, 3.8, STONE9);
       else {
         const at3 = (z) => local2(-W5, z);
-        face(FOOT3, S, a2, at3(WAY4[1]), 0, 3.8, STONE9);
-        face(FOOT3, S, at3(WAY4[0]), b3, 0, 3.8, STONE9);
-        face(FOOT3, S, at3(WAY4[1]), at3(WAY4[0]), 2.6, 3.8, STONE9);
+        face(FOOT4, S, a2, at3(WAY4[1]), 0, 3.8, STONE9);
+        face(FOOT4, S, at3(WAY4[0]), b3, 0, 3.8, STONE9);
+        face(FOOT4, S, at3(WAY4[1]), at3(WAY4[0]), 2.6, 3.8, STONE9);
       }
-      face(FOOT3, T.brick, a2, b3, 3.8, EAVE, BRICK10, [0, 0, l / 4, (EAVE - 3.8) / 4]);
+      face(FOOT4, T.brick, a2, b3, 3.8, EAVE, BRICK10, [0, 0, l / 4, (EAVE - 3.8) / 4]);
     }
     const mid3 = rect3(-5.2, 0, 5.2, -4.4), top = rect3(-1.9, 0, 1.9, -1.4);
     polyWalls(T.brick, mid3, EAVE, mid3, 15, BRICK10, 1, 1);
@@ -12238,7 +12293,7 @@ kbd {
   var rect4 = ([a0, a1, b02, b12]) => [P2(a0, b02), P2(a1, b02), P2(a1, b12), P2(a0, b12)];
   var GROUND = 4.2;
   var FLOOR3 = 3.8;
-  var HIGH3 = GROUND + FLOOR3 * 4;
+  var HIGH4 = GROUND + FLOOR3 * 4;
   var LOW7 = 8.2;
   var LONG4 = [
     [-20, 71.5, -49.5, -35.5, 1],
@@ -12286,7 +12341,7 @@ kbd {
     return [q(u0, v0), q(u1, v0), q(u1, v1), q(u0, v1)];
   };
   function campusWalls() {
-    for (const r2 of LONG4) addPoly(rect4(r2), HIGH3, "#cfc4ae");
+    for (const r2 of LONG4) addPoly(rect4(r2), HIGH4, "#cfc4ae");
     for (const r2 of WINGS3) addPoly(rect4(r2), LOW7, "#a87a64");
     for (const p2 of PARTS3) addPoly(part2(p2), p2[4], "#b9c4c1");
     setLayer(2);
@@ -12302,27 +12357,27 @@ kbd {
   var MOUNDS = [[1060, 308, 11], [1072, 277, 11], [1016, 296, 11], [1098, 260, 5.5], [1134, 256, 6], [1110, 270, 5], [1122, 264, 4], [1084, 311, 4], [1007, 314, 4]];
   var bay = (o2, s) => [803.1 + s * 0.4915 + o2 * 0.871, 321.7 + s * 0.871 - o2 * 0.4915];
   function longBlock([a0, a1, b02, b12, ends], k) {
-    const p2 = rect4([a0, a1, b02, b12]), foot2 = rect4([a0 + (ends & 1 ? 5 : 0), a1 - (ends & 2 ? 5 : 0), b02 + 0.9, b12 - 0.9]), len5 = Math.hypot(p2[1][0] - p2[0][0], p2[1][1] - p2[0][1]), stone = k % 2 ? STONE11 : STONE22;
-    polyWalls(T.glass, foot2, 0, foot2, GROUND, "#46565e", 3, 0.25);
+    const p2 = rect4([a0, a1, b02, b12]), foot3 = rect4([a0 + (ends & 1 ? 5 : 0), a1 - (ends & 2 ? 5 : 0), b02 + 0.9, b12 - 0.9]), len5 = Math.hypot(p2[1][0] - p2[0][0], p2[1][1] - p2[0][1]), stone = k % 2 ? STONE11 : STONE22;
+    polyWalls(T.glass, foot3, 0, foot3, GROUND, "#46565e", 3, 0.25);
     polyFlat(p2, GROUND, "#a39a8a", 1);
     for (const [i, j] of [[0, 1], [3, 2]]) {
       const q = (t) => mix8(p2[i], p2[j], t / len5), e0 = ends & 1 ? 6 : 0, e1 = len5 - (ends & 2 ? 6 : 0);
-      face(p2, T.modern, q(e0), q(e1), GROUND, HIGH3, stone, [0, 0, (e1 - e0) / 14, 1]);
-      if (e0) face(p2, S, p2[i], q(e0), GROUND, HIGH3, stone);
-      if (e1 < len5) face(p2, S, q(e1), p2[j], GROUND, HIGH3, stone);
+      face(p2, T.modern, q(e0), q(e1), GROUND, HIGH4, stone, [0, 0, (e1 - e0) / 14, 1]);
+      if (e0) face(p2, S, p2[i], q(e0), GROUND, HIGH4, stone);
+      if (e1 < len5) face(p2, S, q(e1), p2[j], GROUND, HIGH4, stone);
     }
     for (const [i, j, bit] of [[0, 3, 1], [1, 2, 2]]) {
-      face(p2, S, p2[i], p2[j], GROUND, HIGH3, stone);
+      face(p2, S, p2[i], p2[j], GROUND, HIGH4, stone);
       if (!(ends & bit)) continue;
       const g = grow(p2, 0.22), m = [mix8(g[i], g[j], 0.5), mix8(g[i], g[j], 0.68)];
-      face(g, S, m[0], m[1], GROUND, HIGH3, DARK15);
+      face(g, S, m[0], m[1], GROUND, HIGH4, DARK15);
       for (const t of [0.08, 0.92]) {
         const c2 = mix8(p2[i], p2[j], t), d = mix8(c2, mix8(p2[0], p2[2], 0.5), 0.02);
         S.box(d[0], GROUND / 2, d[1], 0.5, GROUND, 0.5, RIM);
       }
     }
-    polyWalls(S, p2, HIGH3, p2, HIGH3 + 0.7, stone);
-    polyFlat(p2, HIGH3 + 0.35, ROOF6);
+    polyWalls(S, p2, HIGH4, p2, HIGH4 + 0.7, stone);
+    polyFlat(p2, HIGH4 + 0.35, ROOF6);
   }
   function wing([a0, a1, b02, b12, lights], k) {
     const p2 = rect4([a0, a1, b02, b12]);
@@ -12337,8 +12392,8 @@ kbd {
     });
     for (const b3 of BOX2) if ((b3[2] < 54.2 || b3[0] > 40) === (from3 === 0)) {
       const p2 = rect4(b3);
-      polyWalls(T.glass, p2, HIGH3 + 0.3, p2, HIGH3 + 4.2, BOXES, 2.4, 0.25);
-      polySlab(grow(p2, 0.15), HIGH3 + 4.2, HIGH3 + 4.6, "#4d5257");
+      polyWalls(T.glass, p2, HIGH4 + 0.3, p2, HIGH4 + 4.2, BOXES, 2.4, 0.25);
+      polySlab(grow(p2, 0.15), HIGH4 + 4.2, HIGH4 + 4.6, "#4d5257");
     }
     WINGS3.forEach((w, k) => {
       if (k < 7 === (from3 === 0)) wing(w, k);
@@ -13942,9 +13997,9 @@ kbd {
     T.glass.quad([g[0], g[1], g[2], g[2]], "#cfe3ea", [uv[0], uv[1], uv[2], uv[2]], c2);
   }
   function kai() {
-    const y0 = 4.4, foot2 = [0, 37.7, 0, 49.8], g = rect6(P4, [1.6, 36.1, 1.6, 48.2]);
+    const y0 = 4.4, foot3 = [0, 37.7, 0, 49.8], g = rect6(P4, [1.6, 36.1, 1.6, 48.2]);
     polyWalls(T.glass, g, 0, g, y0, "#6d8790", 3, 0.5);
-    polyFlat(rect6(P4, foot2), y0, "#7d6656", 1);
+    polyFlat(rect6(P4, foot3), y0, "#7d6656", 1);
     PYRAMIDS.forEach(([u0, u1, v0, v1, a0, a1, b02, b12, h], n) => {
       const lo = rect6(P4, [u0, u1, v0, v1]), hi = rect6(P4, [a0, a1, b02, b12]), c2 = P4((u0 + u1) / 2, (v0 + v1) / 2);
       if (n === 1) wedge(PYRAMIDS[1], y0);
@@ -14044,12 +14099,12 @@ kbd {
     polyWalls(S, g, 41.6, g, 43.6, "#3f3d3a");
   }
   var TIVOLI2 = own2(-296, 775, 27, "#f0f2f4");
-  var HIGH4 = [[-279, 755.5], [-287.5, 774.5], [-294, 797], [-326.5, 788.5], [-315, 774.5], [-308.5, 774], [-297.5, 750.5]];
+  var HIGH5 = [[-279, 755.5], [-287.5, 774.5], [-294, 797], [-326.5, 788.5], [-315, 774.5], [-308.5, 774], [-297.5, 750.5]];
   function tivoliHotel() {
     const W8 = "#f4f6f8";
     block(TIVOLI2.pts, 27, "grid", W8, "#c9ced2", 2.6, 3.4);
-    block(HIGH4, 44, "grid", W8, "#c9ced2", 2.6, 3.4, 27);
-    const f = front(HIGH4[2], HIGH4[3]);
+    block(HIGH5, 44, "grid", W8, "#c9ced2", 2.6, 3.4, 27);
+    const f = front(HIGH5[2], HIGH5[3]);
     for (let r2 = 0; r2 < 12; r2++) for (let i = 0; i < 6; i++) if ((r2 * 5 + i * 3) % 4 === 0) {
       f.box((i + 0.5) / 6, 0.3, 5 + r2 * 3.4, 3.4, 3, 1.4, W8);
       f.box((i + 0.5) / 6, 1.02, 5 + r2 * 3.4, 2.4, 2.2, 0.06, "#6d8ba3");
@@ -14059,7 +14114,7 @@ kbd {
   Object.assign(houseAt(-382, 730), { c: "#f0f2f4" });
   function kalvebodWalls() {
     for (const [x, z, r2, h] of ROUND2) addPoly(ring2(x, z, r2, 8), h, "#a9c0bd");
-    addPoly(HIGH4, 44, "#f0f2f4");
+    addPoly(HIGH5, 44, "#f0f2f4");
   }
   function describeKalvebod() {
     at(-400, 480, postbyen);
@@ -14314,7 +14369,7 @@ kbd {
     flat4(S, p2, 22.8, "#aeada7");
   }
   function passage2() {
-    flat4(S, PASSAGE2, H7, "#b5b4ae");
+    flat4(S, PASSAGE2, H7 + 0.04, "#b5b4ae");
     flat4(S, PASSAGE2, EDGE5, "#d8d2c4", true);
     flat4(S, PASSAGE2, 0.04, "#b9b3a6");
     for (const [a2, b3] of [[[2077.5, 3717], CORNER3], [SE, [2043, 3723.5]]]) run(a2, b3).box(S, 0.5, 0.3, (EDGE5 + H7) / 2, 27.5, H7 - EDGE5, 1.4, CREAM6);
@@ -15343,7 +15398,7 @@ kbd {
     bollard(-170, 3011.7, "#5d6166");
     at(-103, 3023, () => {
       setPM(new THREE.Matrix4().makeRotationY(Math.atan2(z0 - z1, x1 - x0)).setPosition((x0 + x1) / 2, 0, (z0 + z1) / 2));
-      S.box(0, -0.3, 0, L5, 0.6, hw * 2, "#8b8780");
+      S.box(0, -0.33, 0, L5, 0.6, hw * 2, "#8b8780");
       S.box(0, 5e-3, 0, L5, 0.03, hw * 2 - 0.9, "#a25d56");
       for (const s of [-1, 1]) {
         for (const y of [0.55, 1.08]) S.box(0, y, s * (hw - 0.12), L5, 0.06, 0.06, RAILING);
@@ -15377,7 +15432,7 @@ kbd {
     });
     at(-48, 3080, () => {
       strip6(dam, -3.2, 0, GRANITE);
-      strip6([dam[0] - 0.9, dam[1]], 0, 0.015, COBBLE3);
+      strip6([dam[0] - 0.9, dam[1]], 0, 0.03, COBBLE3);
       edge3(dam, 1);
       for (const g of [north3, south3]) {
         strip6(g, -0.36, 0.02, "#a59680");
@@ -15567,7 +15622,8 @@ kbd {
     hall6(pts, 11.5, "#dfe2e1", "#5b6065");
     for (const y of [3.4, 6.8, 10.2]) polyWalls(S, grow(pts, 0.08), y, grow(pts, 0.08), y + 0.25, "#a9afb1");
     polyFlat(part4(0, 0.2, 0, 1), 11.6, "#a3a9ac");
-    hall6(tall2, 22, "#f1f2f0", "#7f868a");
+    polyWalls(S, tall2, 11.5, tall2, 22, "#f1f2f0");
+    polyFlat(tall2, 22, "#7f868a");
     polyWalls(S, grow(tall2, 0.08), 18.6, grow(tall2, 0.08), 20, "#8fb0cc");
     for (let i = 0; i < 13; i++) for (let j = 0; j < 15; j++) {
       const t = 0.24 + i * 0.058, s = 0.05 + j * 0.064;
@@ -16587,7 +16643,7 @@ kbd {
     const joints = SHORES.flatMap((s) => s.pts).filter((p2) => waters.some((w) => Math.abs(p2[0] - w[0]) < 6 || Math.abs(p2[0] - w[2]) < 6)).map((p2) => p2[1]);
     const Z6 = [...new Set(waters.concat(spans).flatMap((w) => [w[1], w[3]]).concat(joints, Array.from({ length: NZ * 2 + 1 }, (_, i) => GZ0 + i * 125)))].sort((a2, b3) => a2 - b3);
     const wet = (x, z) => waters.some((w) => inR(w, x, z)) || inWater(x, z);
-    const wall7 = (x, z, w, d) => at(x, z, () => S.box(x, -1.5, z, w, 3, d, QUAY));
+    const wall7 = (x, z, w, d) => at(x, z, () => S.box(x, -1.53, z, w, 3, d, QUAY));
     const bank2 = (v2, c2) => at(v2[0][0], v2[0][2], () => S.quad(v2, c2 || "#6f7f4a", null, [v2[0][0], -30, v2[0][2]]));
     for (const w of waters) if (w[4]) {
       const st = w[4] === 2 ? "#a7a398" : 0, sa = w[4] === 2 ? "#e3d5a6" : 0, run2 = w[4] === 4 ? 2 : 5;
@@ -16832,6 +16888,7 @@ kbd {
     describeStationSquare();
     describeHolmensKirke();
     parkSupercars();
+    paintFeet();
     assignPaint();
   }
 
@@ -16894,12 +16951,12 @@ kbd {
   pbox(0.46, 0.2, 0.26, jeansM, 0, 0.8, 0, bodyG);
   pbox(0.26, 0.28, 0.26, skinM, 0, 1.68, 0, bodyG);
   pbox(0.28, 0.1, 0.28, M(2826520), 0, 1.84, -0.01, bodyG);
-  function limb(x, y, w, h, d, m, foot2) {
+  function limb(x, y, w, h, d, m, foot3) {
     const p2 = new THREE.Group();
     p2.position.set(x, y, 0);
     bodyG.add(p2);
     pbox(w, h, d, m, 0, -h / 2, 0, p2);
-    if (foot2) pbox(w + 0.02, 0.1, d + 0.1, shoeM, 0, -h + 0.05, 0.05, p2);
+    if (foot3) pbox(w + 0.02, 0.1, d + 0.1, shoeM, 0, -h + 0.05, 0.05, p2);
     else pbox(w, 0.12, d, skinM, 0, -h - 0.04, 0, p2);
     return p2;
   }
@@ -17730,9 +17787,9 @@ kbd {
   });
   function moveBus(t) {
     const p2 = (t * 5 + 2150) % (2 * LEG), back = p2 >= LEG, q = back ? p2 - LEG : p2, run2 = Math.min(q, RUN2), s = back ? RUN2 - run2 : run2;
-    const [x, z, h] = routeAt(s), ahead2 = routeAt(Math.min(RUN2, s + 15))[2], behind = routeAt(Math.max(0, s - 15))[2];
+    const [x, z, h] = routeAt(s), ahead3 = routeAt(Math.min(RUN2, s + 15))[2], behind = routeAt(Math.max(0, s - 15))[2];
     bus2.position.set(x, WATER_Y + 1.9 + Math.sin(t * 1.3) * 0.05, z);
-    bus2.rotation.y = (q > RUN2 || Math.abs(ahead2 - behind) < 1e-6 ? h : (ahead2 + behind) / 2) + ((back ? 1 : 0) + Math.max(0, q - RUN2) / TURN5) * Math.PI;
+    bus2.rotation.y = (q > RUN2 || Math.abs(ahead3 - behind) < 1e-6 ? h : (ahead3 + behind) / 2) + ((back ? 1 : 0) + Math.max(0, q - RUN2) / TURN5) * Math.PI;
   }
 
   // src/actors/herons.js
@@ -18128,7 +18185,7 @@ kbd {
       m.lineTo(q[0], q[1]);
       m.stroke();
     }
-    for (const f of foot) if (hit(f.x0, f.z0, f.x1, f.z1)) {
+    for (const f of foot2) if (hit(f.x0, f.z0, f.x1, f.z1)) {
       m.fillStyle = f.c;
       m.fillRect(f.x0, f.z0, f.x1 - f.x0, f.z1 - f.z0);
       m.strokeStyle = "rgba(0,0,0,.4)";
@@ -19324,6 +19381,8 @@ kbd {
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   }
+  var before2 = 16;
+  var odd = false;
   function frame7(now) {
     const ms = Math.max(0, now - game.last), dt = Math.min(0.05, ms / 1e3);
     game.last = now;
@@ -19332,10 +19391,11 @@ kbd {
       requestAnimationFrame(frame7);
       return;
     }
-    watchFrames(ms);
+    watchFrames((ms + before2) / 2);
+    before2 = ms;
     fit2();
     update(dt);
-    SKY.position.set(camera.position.x, 0, camera.position.z);
+    renderer.shadowMap.autoUpdate = (odd = !odd) || game.inCar && Math.abs(car.v) > 4;
     renderer.render(scene, camera);
     requestAnimationFrame(frame7);
   }
